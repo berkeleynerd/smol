@@ -16,10 +16,13 @@ import (
 // Standalone smol checkouts can provide the peer repo with SMOL_ATTEST_SOURCE.
 func configurePublishSigning(t *testing.T, site string) (string, string) {
 	t.Helper()
+	source := os.Getenv("SMOL_ATTEST_SOURCE")
 	if _, err := exec.LookPath("gpg"); err != nil {
+		if source != "" {
+			t.Fatalf("SMOL_ATTEST_SOURCE is set but gpg is unavailable: %v", err)
+		}
 		t.Skip("real signing integration requires gpg")
 	}
-	source := os.Getenv("SMOL_ATTEST_SOURCE")
 	if source == "" {
 		for _, candidate := range []string{"../attest", "../web-ring/attest"} {
 			if _, err := os.Stat(filepath.Join(candidate, "gpg.go")); err == nil {
@@ -172,6 +175,9 @@ func TestPublishUploadsVerifiedSnapshotWithoutManifest(t *testing.T) {
 			snapshot = filepath.Clean(command.Args[3])
 			if readText(t, filepath.Join(snapshot, "index.html")) != original {
 				t.Fatal("upload uses changed source bytes")
+			}
+			if gunzipFile(t, filepath.Join(snapshot, "index.html.gz")) != original {
+				t.Fatal("snapshot gzip does not reproduce the verified signed page")
 			}
 			entries, err := os.ReadDir(snapshot)
 			if err != nil {

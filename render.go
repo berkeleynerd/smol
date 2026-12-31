@@ -612,7 +612,9 @@ func formatDate(value, layout string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
-	t, err := time.Parse(time.RFC3339, value)
+	// Resolve numeric offsets independently of the build host's zone names.
+	// Keep the source's wall time and offset when formatting the page.
+	t, err := time.ParseInLocation(time.RFC3339, value, time.UTC)
 	if err != nil {
 		return "", fmt.Errorf("invalid RFC3339 timestamp: %s", value)
 	}

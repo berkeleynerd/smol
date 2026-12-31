@@ -4,6 +4,10 @@ build/**/*.html -text
 build/**/*.gmi -text
 *.attested.html -text
 testdata/golden/**/*.html -text
+testdata/golden/**/SHA256SUMS -text
 testdata/sites/**/*.html -text
 testdata/sites/**/*.md -text
 testdata/sites/**/*.gmi -text
+testdata/sites/**/*.css -text
+testdata/sites/**/*.tmpl -text
+testdata/sites/**/*.json -text
