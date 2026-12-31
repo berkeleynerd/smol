@@ -673,6 +673,28 @@ smol build --sign-key FINGERPRINT
 smol build --sign-key FINGERPRINT --attest /path/to/attested-html
 ```
 
+### Reproducing the bytes you sign
+
+Use the same source files, site configuration, templates, assets, generator
+and Go toolchain. Build with `smol build --unsigned` to compare the exact
+page bytes before signing. The checkout location, file modification times,
+build clock and host time zone should make no difference. The `date` helper
+keeps the timestamp's original offset. For example, a layout containing
+`MST` displays `-0700` for an input ending in `-07:00` on every host.
+
+Source edits, including line-ending changes in templates and CSS, can change
+the output. `smol new` writes dates when creating a source file. Keep those
+dates fixed when comparing builds. Signing adds evidence that can differ
+between runs. Compare the extracted payload to the unsigned page and each
+decompressed gzip file to its own final page.
+
+Run `go test -count=1 -run '^TestReproducible' .` to check the sample pages
+against [the shared checksums](testdata/golden/sample/SHA256SUMS) and exercise
+date formatting. CI runs this check on Linux, macOS and Windows. A separate
+Linux job runs the publishing tests with disposable keys and reuses the
+[signed-page check](https://github.com/berkeleynerd/attest/blob/main/test/signed-page.test.ts)
+with both verifiers. No live site is published.
+
 ### Precompressed siblings
 
 Every generated HTML page is also written as a deterministic
