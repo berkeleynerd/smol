@@ -248,8 +248,9 @@ example `hello-world` becomes `Hello World`. The first Markdown `# Heading` is
 not inspected. Use explicit `title` front matter when exact casing matters, such
 as acronyms or proper nouns.
 
-Link values are page slugs only. Post slugs, draft pages, unknown slugs,
-self-links, duplicate `related` targets, and external URLs are rejected. Themes
+Link values resolve to pages only. A post can link to a page with the same
+slug. A page cannot link to itself. Draft pages, unknown slugs, slugs that
+identify only a post, duplicate `related` targets, and external URLs are rejected. Themes
 can render the resolved links with `.PageNav`; the starter themes render them as
 generated navigation chrome outside the authored content body. Navigation
 labels use the target page's `nav_label` when set, otherwise its title. An

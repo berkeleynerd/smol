@@ -46,6 +46,10 @@ func resolvePageNavigations(pages, posts []Page, outputMode string) ([]Page, []P
 	return pages, posts, nil
 }
 
+func sameNavigationPage(a, b Page) bool {
+	return a.Kind == b.Kind && a.Slug == b.Slug
+}
+
 func resolvePageNavigation(source Page, targets map[string]Page, outputMode string) (PageNavigation, error) {
 	if !hasPageLinks(source.Links) {
 		return PageNavigation{}, nil
@@ -58,7 +62,7 @@ func resolvePageNavigation(source Page, targets map[string]Page, outputMode stri
 			Label: "Top",
 		},
 	}
-	if home, ok := targets["index"]; ok && !home.Draft && source.Slug != "index" {
+	if home, ok := targets["index"]; ok && !home.Draft && !sameNavigationPage(source, home) {
 		link := navigationLink(source, home, outputMode, "home", "Home")
 		nav.Home = &link
 	}
@@ -116,7 +120,7 @@ func resolveRequiredNavigationLink(source Page, targets map[string]Page, outputM
 	if target.Draft {
 		return PageNavigationLink{}, fmt.Errorf("page %q links.%s targets draft page: %s", source.Slug, rel, slug)
 	}
-	if target.Slug == source.Slug {
+	if sameNavigationPage(source, target) {
 		return PageNavigationLink{}, fmt.Errorf("page %q links.%s cannot target itself", source.Slug, rel)
 	}
 	return navigationLink(source, target, outputMode, rel, labelPrefix+": "+navigationLabelName(target)), nil

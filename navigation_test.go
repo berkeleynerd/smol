@@ -152,6 +152,23 @@ func TestPageNavigationValidationErrors(t *testing.T) {
 	}
 }
 
+func TestPostLinksToPageWithSameSlug(t *testing.T) {
+	dir := testSite(t)
+	writeHTMLPageWithLinks(t, dir, "about", "About", false, nil)
+	for _, slug := range []string{"about", "index"} {
+		writeContentSource(t, dir, "post", slug, ".html", []string{"title: Post", "links:", "  up: " + slug}, "<p>Post.</p>")
+	}
+	buildSite(t, dir)
+	about := readText(t, filepath.Join(dir, "public", "posts", "about", "index.html"))
+	if !strings.Contains(about, `<a href="../../about/" rel="up">Up: About</a>`) {
+		t.Error("post should link up to the page with the same slug")
+	}
+	index := readText(t, filepath.Join(dir, "public", "posts", "index", "index.html"))
+	if !strings.Contains(index, `<a href="../../index.html" rel="home">Home</a>`) || strings.Contains(index, `rel="up"`) {
+		t.Error("index post should link to the home page without a redundant up link")
+	}
+}
+
 func TestExplicitPageNavigationRendersOutsideAuthoredContent(t *testing.T) {
 	dir := testSite(t)
 	writeHTMLPageWithLinks(t, dir, "about", "About", false, []string{"links:", "  up: index", "  next: sample", "  related: [reference]"})
