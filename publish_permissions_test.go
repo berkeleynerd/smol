@@ -23,6 +23,28 @@ func TestPublishServingPermissions(t *testing.T) {
 		return
 	}
 
+	t.Run("swap/new", func(t *testing.T) {
+		site := geminiSite(t, "")
+		source := filepath.Join(site, "public")
+		target := filepath.Join(t.TempDir(), "new site")
+		writeText(t, filepath.Join(source, "nested", "page.gmi"), "# New page\n")
+		if err := PublishSite(PublishOptions{
+			SiteDir: site, NoBuild: true, commandRunner: localPublishRunner(t, source),
+			Host: "example.invalid", HostSet: true, Path: target, PathSet: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for path, want := range map[string]os.FileMode{".": 0700, "nested": 0700, "nested/page.gmi": 0600} {
+			info, err := os.Stat(filepath.Join(target, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != want {
+				t.Errorf("new site %s: got %04o, want %04o", path, got, want)
+			}
+		}
+	})
+
 	for _, mode := range []string{publishModeSwap, publishModeInPlace} {
 		for access, pageMode := range map[os.FileMode]os.FileMode{0755: 0644, 0711: 0644, 0750: 0640, 0700: 0600} {
 			t.Run(fmt.Sprintf("%s/%04o", mode, access), func(t *testing.T) {

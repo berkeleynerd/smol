@@ -594,6 +594,12 @@ the parent, even under `0711`. For example, a `0755` site gets
 and a `0700` site gets `0700` and `0600`. Existing private files and
 subdirectories retain their restrictions. Published files lose execute bits.
 
+The first swap into a missing destination creates an owner-only site with
+`0700` directories and `0600` files. If a separate web server account needs
+access, create the destination directory with the intended permissions and
+group before the first publication. In-place publication always requires an
+existing directory.
+
 The host needs GNU or BSD `stat`, `chmod` and `chgrp`. The publishing account
 must be able to set the destination group. Replaced paths belong to that
 account. Sites that depend on custom ACLs or different owners need separate

@@ -12,7 +12,12 @@ func servingPermissions(tree publishTree, inPlace bool) string {
   ref=$1
   while [ ! -e "$ref" ]; do
     [ ! -L "$ref" ] || { echo "Cannot copy permissions from symlink: $ref" >&2; exit 1; }
-    [ "$ref" != "$target" ] || return 0
+    if [ "$ref" = "$target" ]; then
+      # No site policy exists. Keep the entire new tree owner-only,
+      # regardless of the modes used by the transfer.
+      if [ "$3" = file ]; then chmod 600 "$2"; else chmod 700 "$2"; fi
+      return
+    fi
     ref=${ref%/*}
   done
   [ ! -L "$ref" ] || { echo "Cannot copy permissions from symlink: $ref" >&2; exit 1; }
