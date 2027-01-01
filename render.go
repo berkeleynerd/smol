@@ -336,20 +336,26 @@ func validateForceOutputDir(siteDir, outDir string) error {
 		if err != nil {
 			return fmt.Errorf("resolve source directory: %w", err)
 		}
-		if pathWithinOrSame(source, realOut) || pathWithinOrSame(realOut, source) {
-			return fmt.Errorf("refusing to remove source directory as output: %s", outDir)
+		refusal := fmt.Errorf("refusing to remove source directory as output: %s", outDir)
+		if err := rejectPathWithin(source, realOut, refusal); err != nil {
+			return err
+		}
+		if err := rejectPathWithin(realOut, source, refusal); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func checkForceOutputPaths(siteDir, outDir string) error {
-	if pathWithinOrSame(outDir, siteDir) {
-		return fmt.Errorf("refusing to remove output directory that contains site directory: %s", outDir)
+	refusal := fmt.Errorf("refusing to remove output directory that contains site directory: %s", outDir)
+	if err := rejectPathWithin(outDir, siteDir, refusal); err != nil {
+		return err
 	}
+	refusal = fmt.Errorf("refusing to remove source directory as output: %s", outDir)
 	for _, name := range []string{"content", "themes", ".git"} {
-		if pathWithinOrSame(filepath.Join(siteDir, name), outDir) {
-			return fmt.Errorf("refusing to remove source directory as output: %s", outDir)
+		if err := rejectPathWithin(filepath.Join(siteDir, name), outDir, refusal); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -381,12 +387,35 @@ func resolveExistingAncestors(path string) (string, error) {
 	}
 }
 
-func pathWithinOrSame(parent, child string) bool {
+// Check spelling even for missing paths. For existing directories let the
+// filesystem decide whether two spellings refer to the same directory.
+func rejectPathWithin(parent, child string, refusal error) error {
 	rel, err := filepath.Rel(parent, child)
-	if err != nil {
-		return false
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return refusal
 	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	root, err := os.Stat(parent)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The output may not exist yet. Check every existing ancestor as well.
+	for {
+		info, err := os.Stat(child)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err == nil && os.SameFile(root, info) {
+			return refusal
+		}
+		next := filepath.Dir(child)
+		if next == child {
+			return nil
+		}
+		child = next
+	}
 }
 
 func renderPageBody(page Page, site SiteView, nav []NavItem) (string, []ManifestResource, []TOCEntry, error) {

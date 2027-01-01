@@ -3,16 +3,62 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestForceOutputDirectoryIdentity(t *testing.T) {
+	root := t.TempDir()
+	site := filepath.Join(root, "parent", "site")
+	if err := InitSite(site); err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, filepath.Join(site, ".git", "sentinel"), "retain Git data")
+
+	// On a case-sensitive volume these are separate, valid output directories.
+	// Test the guard directly so a missed refusal never triggers removal.
+	for _, tc := range []struct{ original, variant, suffix string }{
+		{"parent", "Parent", ""},
+		{"parent/site", "parent/Site", ""},
+		{"parent/site/content", "parent/site/Content", ""},
+		{"parent/site/content", "parent/site/Content", "pages"},
+		{"parent/site/content", "parent/site/Content", "missing/output"},
+		{"parent/site/themes", "parent/site/Themes", ""},
+		{"parent/site/.git", "parent/site/.GIT", ""},
+	} {
+		t.Run(filepath.Join(tc.variant, tc.suffix), func(t *testing.T) {
+			variant := filepath.Join(root, tc.variant)
+			if err := os.MkdirAll(variant, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			source, err := os.Stat(filepath.Join(root, tc.original))
+			if err != nil {
+				t.Fatal(err)
+			}
+			output, err := os.Stat(variant)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = validateForceOutputDir(site, filepath.Join(variant, tc.suffix))
+			if os.SameFile(source, output) {
+				if err == nil || !strings.Contains(err.Error(), "refusing to remove") {
+					t.Fatalf("expected refusal for a protected directory, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("rejected distinct output directory: %v", err)
+			}
+		})
+	}
+}
 
 func TestForceBuildProtectsAliasedSources(t *testing.T) {
 	for _, name := range []string{"content", "themes", ".git", "site", "site-parent", "missing-output", "site-alias", "redirected-content", "dangling-output"} {
 		t.Run(name, func(t *testing.T) {
 			site := testSite(t)
-			writeContentSource(t, site, "page", "index", ".md", []string{"title: Home"}, "Retain this source.\n")
 			writeText(t, filepath.Join(site, ".git", "sentinel"), "retain Git data")
-			original := readText(t, filepath.Join(site, "content", "pages", "index.md"))
+			index := filepath.Join(site, "content", "pages", "index.html")
+			original := readText(t, index)
+			want := "refusing to remove source directory"
 			link := filepath.Join(t.TempDir(), "alias")
 			siteArg, destination := site, filepath.Join(link, "pages")
 			source := filepath.Join(site, "content")
@@ -22,8 +68,10 @@ func TestForceBuildProtectsAliasedSources(t *testing.T) {
 				destination = link
 			case "site":
 				source, destination = site, link
+				want = "refusing to remove output directory that contains site directory"
 			case "site-parent":
 				source, destination = filepath.Dir(site), link
+				want = "refusing to remove output directory that contains site directory"
 			case "missing-output":
 				destination = filepath.Join(link, "absent", "output")
 			case "site-alias":
@@ -39,14 +87,16 @@ func TestForceBuildProtectsAliasedSources(t *testing.T) {
 				source, destination = moved, filepath.Join(moved, "pages")
 			case "dangling-output":
 				source = filepath.Join(t.TempDir(), "absent")
+				want = "resolve output directory"
 			}
 			if err := os.Symlink(source, link); err != nil {
 				t.Fatal(err)
 			}
-			if err := BuildSite(BuildOptions{SiteDir: siteArg, OutDir: destination, Force: true, Unsigned: true}); err == nil {
-				t.Fatal("aliased source accepted as output")
+			err := BuildSite(BuildOptions{SiteDir: siteArg, OutDir: destination, Force: true, Unsigned: true})
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected %q, got %v", want, err)
 			}
-			if got := readText(t, filepath.Join(site, "content", "pages", "index.md")); got != original {
+			if got := readText(t, index); got != original {
 				t.Fatal("source changed")
 			}
 			if got := readText(t, filepath.Join(site, ".git", "sentinel")); got != "retain Git data" {
@@ -81,7 +131,8 @@ func TestPublishDryRunRejectsAliasedSourceOutput(t *testing.T) {
 	if err := os.Symlink(filepath.Join(site, "content"), link); err != nil {
 		t.Fatal(err)
 	}
-	if err := PublishSite(PublishOptions{SiteDir: site, OutDir: filepath.Join(link, "pages"), DryRun: true}); err == nil {
-		t.Fatal("publish dry-run accepted aliased source output")
+	err := PublishSite(PublishOptions{SiteDir: site, OutDir: filepath.Join(link, "pages"), DryRun: true})
+	if err == nil || !strings.Contains(err.Error(), "refusing to remove source directory") {
+		t.Fatalf("expected source directory guard on publish dry-run, got %v", err)
 	}
 }

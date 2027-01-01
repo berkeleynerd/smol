@@ -22,6 +22,8 @@ jobs:
           go-version: '1.26.x'
       - name: Compare unsigned HTML against the shared sample checksums
         run: go test -count=1 -v -run '^TestReproducible' .
+      - name: Check forced output paths on the runner's filesystem
+        run: go test -count=1 -v -run '^TestForceOutputDirectoryIdentity$' .
 
   signed-page:
     runs-on: ubuntu-latest
