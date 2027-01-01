@@ -36,12 +36,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, interactive bool) int {
-	if len(args) == 0 {
-		printHelp(stdout)
-		return 0
-	}
-	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		printHelp(stdout)
+	if len(args) == 0 || helpFlag(args[0]) || args[0] == "help" {
+		printHelp(stdout, "")
 		return 0
 	}
 
@@ -65,6 +61,10 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, interac
 	if err == nil {
 		return 0
 	}
+	if err == flag.ErrHelp {
+		printHelp(stdout, args[0])
+		return 0
+	}
 	fmt.Fprintf(stderr, "error: %s\n", err)
 	if _, ok := err.(usageError); ok {
 		return 2
@@ -72,12 +72,24 @@ func RunWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, interac
 	return 1
 }
 
+func helpFlag(arg string) bool {
+	return arg == "-h" || arg == "--help"
+}
+
+func parseCommandFlags(fs *flag.FlagSet, args []string) error {
+	err := fs.Parse(args)
+	if err == nil || err == flag.ErrHelp {
+		return err
+	}
+	return usageError{formatFlagParseError(err, args)}
+}
+
 func commandInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	starter := fs.String("starter", starterDefault, "starter name")
-	if err := fs.Parse(args); err != nil {
-		return usageError{formatFlagParseError(err, args)}
+	if err := parseCommandFlags(fs, args); err != nil {
+		return err
 	}
 	if !isValidStarter(*starter) {
 		return usageError{"unknown starter: " + *starter + " (valid: " + validStarterList() + ")"}
@@ -95,6 +107,9 @@ func commandInit(args []string) error {
 func commandNew(args []string) error {
 	if len(args) < 1 {
 		return usageError{"missing content kind"}
+	}
+	if helpFlag(args[0]) || (len(args) > 1 && (args[0] == "page" || args[0] == "post") && helpFlag(args[1])) {
+		return flag.ErrHelp
 	}
 	if len(args) < 2 {
 		return usageError{"missing slug"}
@@ -132,8 +147,8 @@ func commandBuildWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer
 	attestedHTML := fs.String("attested-html", "", "attested-html signer binary alias")
 	unsigned := fs.Bool("unsigned", false, "build unsigned HTML even when sign_key is configured")
 	force := fs.Bool("force", false, "remove output directory before build")
-	if err := fs.Parse(args); err != nil {
-		return usageError{formatFlagParseError(err, args)}
+	if err := parseCommandFlags(fs, args); err != nil {
+		return err
 	}
 	if fs.NArg() > 1 {
 		return usageError{"usage: smol build [options] [SITE_DIR]"}
@@ -188,8 +203,8 @@ func commandCheck(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	mode := fs.String("mode", checkModeDefault, "check mode")
-	if err := fs.Parse(args); err != nil {
-		return usageError{formatFlagParseError(err, args)}
+	if err := parseCommandFlags(fs, args); err != nil {
+		return err
 	}
 	if fs.NArg() != 1 {
 		return usageError{"usage: smol check [--mode xhtml5|flat-gemini-v1] PATH"}
@@ -233,8 +248,8 @@ func commandPublishWithIO(args []string, stdin io.Reader, stdout, stderr io.Writ
 	hostKeyFingerprint := fs.String("host-key-fingerprint", "", "pinned SHA256 SSH host-key fingerprint")
 	dryRun := fs.Bool("dry-run", false, "print publish steps without building or connecting")
 	checkSSH := fs.Bool("check-ssh", false, "check SSH access and remote permissions without building or uploading")
-	if err := fs.Parse(args); err != nil {
-		return usageError{formatFlagParseError(err, args)}
+	if err := parseCommandFlags(fs, args); err != nil {
+		return err
 	}
 	if fs.NArg() > 1 {
 		return usageError{"usage: smol publish [options] [SITE_DIR]"}
@@ -649,35 +664,24 @@ func flagWasSupplied(args []string, name string) bool {
 	return false
 }
 
-func printHelp(w io.Writer) {
-	fmt.Fprint(w, `smol 0.1.0
-
-Usage:
-  smol init [--starter default|classic-xhtml] [DIR]
-  smol new page SLUG TITLE
-  smol new post SLUG TITLE
-  smol build [options] [SITE_DIR]
-  smol check [options] PATH
-  smol publish [options] [SITE_DIR]
-  smol help
-
-Init options:
-  --starter NAME            Starter: default or classic-xhtml. Default: default.
-
-Build options:
+func printHelp(w io.Writer, command string) {
+	commands := []struct{ name, usage, options string }{
+		{"init", `  smol init [--starter default|classic-xhtml] [DIR]`, `Init options:
+  --starter NAME            Starter: default or classic-xhtml. Default: default.`},
+		{"new", `  smol new page SLUG TITLE
+  smol new post SLUG TITLE`, ""},
+		{"build", `  smol build [options] [SITE_DIR]`, `Build options:
   --out DIR                 Output directory. Default: public.
   --sign                    Interactively choose a signing key.
   --sign-key FINGERPRINT    Sign generated pages with attest/attested-html.
   --attest PATH             Path to attest signer binary. Default: auto-discover.
   --attested-html PATH      Backward-compatible signer binary alias.
   --unsigned                Build unsigned HTML even when sign_key is configured.
-  --force                   Replace output after validation and signing.
-
-Check options:
+  --force                   Replace output after validation and signing.`},
+		{"check", `  smol check [options] PATH`, `Check options:
   --mode MODE               Check mode: xhtml5 or flat-gemini-v1.
-                            Default: xhtml5.
-
-Publish options:
+                            Default: xhtml5.`},
+		{"publish", `  smol publish [options] [SITE_DIR]`, `Publish options:
   --out DIR                 Output directory. Default: public.
   --no-build                Publish existing output without building.
   --sign                    Interactively choose a signing key during the build phase.
@@ -693,8 +697,24 @@ Publish options:
   --known-hosts-file PATH   Known-host file paired with a host-key fingerprint.
   --host-key-fingerprint FPR Pinned SHA256 SSH host-key fingerprint.
   --check-ssh               Check SSH access and permissions without uploading.
-  --dry-run                 Print publish steps without building or connecting.
-
-Options must appear before positional arguments.
-`)
+  --dry-run                 Print publish steps without building or connecting.`},
+	}
+	fmt.Fprintf(w, "smol %s\n\nUsage:\n", Version)
+	for _, cmd := range commands {
+		if command == "" || command == cmd.name {
+			fmt.Fprintln(w, cmd.usage)
+		}
+	}
+	if command == "" {
+		fmt.Fprintln(w, "  smol help")
+	}
+	for _, cmd := range commands {
+		if cmd.options != "" && (command == "" || command == cmd.name) {
+			fmt.Fprintln(w)
+			fmt.Fprintln(w, cmd.options)
+		}
+	}
+	if command != "new" {
+		fmt.Fprintln(w, "\nOptions must appear before positional arguments.")
+	}
 }

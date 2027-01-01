@@ -1,9 +1,61 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestSubcommandHelp(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	original := runPublishSite
+	runPublishSite = func(PublishOptions) error {
+		t.Fatal("help attempted publication")
+		return nil
+	}
+	t.Cleanup(func() { runPublishSite = original })
+	withSecretKeys(t, func() ([]gpgSecretKey, error) {
+		t.Fatal("help attempted signing key selection")
+		return nil, nil
+	})
+	for _, flag := range []string{"-h", "--help"} {
+		for _, args := range [][]string{
+			{"init", flag}, {"new", flag}, {"new", "page", flag}, {"new", "post", flag},
+			{"build", flag}, {"check", flag}, {"publish", flag},
+			{"build", "--sign", flag}, {"publish", "--sign", flag}, {"check", "--mode", "xhtml5", flag},
+		} {
+			var out, stderr strings.Builder
+			code := RunWithIO(args, strings.NewReader(""), &out, &stderr, true)
+			usage := "Usage:\n  smol " + args[0] + " "
+			if code != 0 || stderr.Len() != 0 || !strings.Contains(out.String(), usage) || strings.Contains(out.String(), "smol help") {
+				t.Errorf("%v: status %d, stdout %q, stderr %q", args, code, out.String(), stderr.String())
+			}
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("help left files in the working directory: %v, %v", entries, err)
+	}
+}
+
+func TestHelpDoesNotMaskMisuseOrReplaceValues(t *testing.T) {
+	for _, args := range [][]string{{"new", "page"}, {"check"}, {"build", "--unknown"}, {"publish", "--port", "oops"}, {"init", "--starter", "--help"}} {
+		var out, stderr strings.Builder
+		if code := Run(args, &out, &stderr); code != 2 || stderr.Len() == 0 || out.Len() != 0 {
+			t.Errorf("%v: status %d, stdout %q, stderr %q", args, code, out.String(), stderr.String())
+		}
+	}
+	dir := testSite(t)
+	t.Chdir(dir)
+	var out, stderr strings.Builder
+	if code := Run([]string{"new", "page", "example", "--help"}, &out, &stderr); code != 0 {
+		t.Fatalf("literal title: %v", stderr.String())
+	}
+	if !strings.Contains(readText(t, filepath.Join(dir, "content", "pages", "example.md")), "--help") {
+		t.Fatal("lost literal title")
+	}
+}
 
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	var stdout strings.Builder
