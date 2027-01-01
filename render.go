@@ -338,6 +338,15 @@ func validateForceOutputDir(siteDir, outDir string) error {
 			return err
 		}
 	}
+	// RemoveAll would unlink the final component and leave the served
+	// directory stale. A symlink in a parent component is still allowed.
+	info, err := os.Lstat(filepath.Clean(outDir))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing forced build because the output directory is a symlink: %s", outDir)
+	}
 	return nil
 }
 

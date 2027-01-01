@@ -574,6 +574,8 @@ The previous output stays intact even with `--force`.
 Forced builds (including publication's build step) reject output that contains
 the site or overlaps its content, themes or Git data. These checks resolve
 existing directory aliases, including ancestors of an output not yet created.
+The final output directory itself cannot be a symlink for a forced build.
+A linked parent is allowed when the resolved path passes the same checks.
 
 The default publish builds finalized pages, makes a private output snapshot,
 and validates every page's XML, static-resource policy, and embedded OpenPGP

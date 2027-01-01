@@ -109,6 +109,37 @@ func TestForceBuildProtectsAliasedSources(t *testing.T) {
 	}
 }
 
+func TestForceBuildRefusesLinkedOutputDirectory(t *testing.T) {
+	site := testSite(t)
+	target := t.TempDir()
+	link := filepath.Join(site, "served")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(target, "index.html")
+	writeText(t, page, "last publication")
+	const want = "output directory is a symlink"
+	// Check the guard before exercising the forced build.
+	if err := validateForceOutputDir(site, link); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected a symlink refusal, got %v", err)
+	}
+	opts := BuildOptions{SiteDir: site, OutDir: "served" + string(filepath.Separator), Force: true, Unsigned: true}
+	if err := BuildSite(opts); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected build to refuse linked output, got %v", err)
+	}
+	writePublishConfig(t, site, "example.org", "", 22, "/srv/site")
+	if err := PublishSite(PublishOptions{SiteDir: site, OutDir: link, DryRun: true}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected dry run to refuse linked output, got %v", err)
+	}
+	if dest, err := os.Readlink(link); err != nil || dest != target {
+		t.Fatalf("link changed: %q, %v", dest, err)
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil || len(entries) != 1 || readText(t, page) != "last publication" {
+		t.Fatalf("linked output changed: %v, %v", entries, err)
+	}
+}
+
 func TestForceBuildAllowsSafeAliasWithMissingOutput(t *testing.T) {
 	site := testSite(t)
 	external := t.TempDir()
