@@ -89,6 +89,12 @@ The `classic-xhtml` starter creates a flat XHTML site with `.md` bodies, a
 classic typographic stylesheet, and a sample page that exercises the supported
 Markdown elements.
 
+`smol init` checks the planned files, directories and starter page slugs
+before creating anything. `smol new` checks for existing `.html`, `.md`,
+`.gmi` and bundle sources within the requested kind. Resolve a reported
+conflict and retry. Files are created exclusively. An I/O failure during
+creation can still leave a partial starter.
+
 ## Site Structure
 
 ```text

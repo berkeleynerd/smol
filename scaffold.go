@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -51,25 +53,6 @@ func InitSiteWithStarter(dir, starter string) error {
 }
 
 func initDefaultSite(dir string) error {
-	if _, err := os.Stat(filepath.Join(dir, "smol.json")); err == nil {
-		return fmt.Errorf("target directory already contains smol.json")
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	dirs := []string{
-		filepath.Join(dir, "content", "pages"),
-		filepath.Join(dir, "content", "posts"),
-		filepath.Join(dir, "themes", "default", "templates"),
-		filepath.Join(dir, "themes", "default", "partials"),
-		filepath.Join(dir, "themes", "default", "assets"),
-		filepath.Join(dir, "public"),
-	}
-	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return err
-		}
-	}
-
 	files := map[string]string{
 		"smol.json": siteConfigJSON(),
 		filepath.Join("content", "pages", "index.html"): contentSource([]string{
@@ -91,33 +74,10 @@ build/**/*.gmi -text
 *.attested.html -text
 `,
 	}
-	for rel, content := range files {
-		if err := writeFileExclusive(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
+	return writeStarter(dir, files, "public", filepath.Join("content", "posts"))
 }
 
 func initClassicXHTMLSite(dir string) error {
-	if _, err := os.Stat(filepath.Join(dir, "smol.json")); err == nil {
-		return fmt.Errorf("target directory already contains smol.json")
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	dirs := []string{
-		filepath.Join(dir, "content", "pages"),
-		filepath.Join(dir, "content", "pages", "sample", "assets"),
-		filepath.Join(dir, "themes", "classic-xhtml", "templates"),
-		filepath.Join(dir, "themes", "classic-xhtml", "assets"),
-		filepath.Join(dir, "public"),
-	}
-	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return err
-		}
-	}
-
 	files := map[string]string{
 		"smol.json": classicXHTMLSiteConfigJSON(),
 		filepath.Join("content", "pages", "index.md"):                            classicPageSource("Home", "A small flat XHTML site.", classicIndexMarkdown()),
@@ -135,9 +95,86 @@ build/**/*.gmi -text
 *.attested.html -text
 `,
 	}
-	for rel, content := range files {
-		if err := writeFileExclusive(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
+	return writeStarter(dir, files, "public")
+}
+
+// Check the entire starter before creating even its empty directories.
+// Exclusive opens still protect each destination at creation time.
+func writeStarter(dir string, files map[string]string, emptyDirs ...string) error {
+	names := slices.Sorted(maps.Keys(files))
+	dirs := slices.Clone(emptyDirs)
+	for _, name := range names {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			return fmt.Errorf("target directory already contains %s", name)
+		} else if !os.IsNotExist(err) {
 			return err
+		}
+		dirs = append(dirs, filepath.Dir(name))
+		if page, ok := strings.CutPrefix(filepath.ToSlash(name), "content/pages/"); ok && bodyFormatForExtension(filepath.Ext(name)) != "" {
+			first, _, bundle := strings.Cut(page, "/")
+			slug := strings.TrimSuffix(first, filepath.Ext(first))
+			if err := checkContentDestination(filepath.Join(dir, "content", "pages"), slug, bundle); err != nil {
+				return err
+			}
+		}
+	}
+	for _, rel := range dirs {
+		for ; rel != "."; rel = filepath.Dir(rel) {
+			path := filepath.Join(dir, rel)
+			info, err := os.Lstat(path)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("starter requires a directory at %s", path)
+			}
+		}
+	}
+	for _, rel := range emptyDirs {
+		if err := os.MkdirAll(filepath.Join(dir, rel), 0o755); err != nil {
+			return err
+		}
+	}
+	for _, name := range names {
+		if err := writeFileExclusive(filepath.Join(dir, name), []byte(files[name]), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Match loadKind's file extensions, including mixed case, and bundle names.
+func checkContentDestination(base, slug string, bundle bool) error {
+	entries, err := os.ReadDir(base)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if bundle && entry.IsDir() && name == slug {
+			// An existing assets directory can be reused after moving a
+			// conflicting source. A bundle can have only one source file.
+			sources, err := os.ReadDir(filepath.Join(base, name))
+			if err != nil {
+				return err
+			}
+			for _, source := range sources {
+				if !source.IsDir() && !strings.HasPrefix(source.Name(), ".") &&
+					bodyFormatForExtension(strings.ToLower(filepath.Ext(source.Name()))) != "" {
+					return fmt.Errorf("content already exists at %s", filepath.Join(base, name, source.Name()))
+				}
+			}
+			continue
+		}
+		ext := filepath.Ext(name)
+		if bodyFormatForExtension(strings.ToLower(ext)) != "" {
+			name = strings.TrimSuffix(name, ext)
+		}
+		if strings.EqualFold(name, slug) {
+			return fmt.Errorf("content already exists at %s", filepath.Join(base, entry.Name()))
 		}
 	}
 	return nil
@@ -164,14 +201,7 @@ func NewContent(siteDir, kind, slug, title string) error {
 		ext = ".gmi"
 	}
 	path := filepath.Join(siteDir, "content", base, slug+ext)
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("%s already exists: %s", kind, slug)
-	} else if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if _, err := os.Stat(filepath.Join(siteDir, "content", base, slug)); err == nil {
-		return fmt.Errorf("%s already exists: %s", kind, slug)
-	} else if err != nil && !os.IsNotExist(err) {
+	if err := checkContentDestination(filepath.Dir(path), slug, false); err != nil {
 		return err
 	}
 	now := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
