@@ -69,21 +69,34 @@ func RenderMarkdownXHTMLWithImages(input string, resolver MarkdownImageResolver)
 	return rendered, err
 }
 
-func RenderMarkdownXHTMLDocument(input string, resolver MarkdownImageResolver, collectTOC bool) (string, []TOCEntry, error) {
+func collectMarkdownFootnotes(input string) ([]string, map[string]string, error) {
 	input = strings.ReplaceAll(input, "\r\n", "\n")
 	input = strings.ReplaceAll(input, "\r", "\n")
 	defs := map[string]string{}
 	contentLines := []string{}
+	var fence markdownFence
 	for _, line := range strings.Split(input, "\n") {
-		if match := footnoteDefRE.FindStringSubmatch(line); match != nil {
-			n := match[1]
-			if _, ok := defs[n]; ok {
-				return "", nil, fmt.Errorf("duplicate footnote definition: %s", n)
-			}
-			defs[n] = match[2]
+		if fence.consume(line) {
+			contentLines = append(contentLines, line)
 			continue
 		}
-		contentLines = append(contentLines, line)
+		match := footnoteDefRE.FindStringSubmatch(line)
+		if match == nil {
+			contentLines = append(contentLines, line)
+			continue
+		}
+		if _, ok := defs[match[1]]; ok {
+			return nil, nil, fmt.Errorf("duplicate footnote definition: %s", match[1])
+		}
+		defs[match[1]] = match[2]
+	}
+	return contentLines, defs, nil
+}
+
+func RenderMarkdownXHTMLDocument(input string, resolver MarkdownImageResolver, collectTOC bool) (string, []TOCEntry, error) {
+	contentLines, defs, err := collectMarkdownFootnotes(input)
+	if err != nil {
+		return "", nil, err
 	}
 
 	state := &markdownRenderState{
@@ -208,20 +221,9 @@ func renderMarkdownBlocks(lines []string, state *markdownRenderState) (string, e
 }
 
 func RenderMarkdownGemtext(input string) (string, error) {
-	input = strings.ReplaceAll(input, "\r\n", "\n")
-	input = strings.ReplaceAll(input, "\r", "\n")
-	defs := map[string]string{}
-	contentLines := []string{}
-	for _, line := range strings.Split(input, "\n") {
-		if match := footnoteDefRE.FindStringSubmatch(line); match != nil {
-			n := match[1]
-			if _, ok := defs[n]; ok {
-				return "", fmt.Errorf("duplicate footnote definition: %s", n)
-			}
-			defs[n] = match[2]
-			continue
-		}
-		contentLines = append(contentLines, line)
+	contentLines, defs, err := collectMarkdownFootnotes(input)
+	if err != nil {
+		return "", err
 	}
 
 	state := &markdownRenderState{
@@ -359,7 +361,7 @@ func renderMarkdownGemtextATXHeading(line string, state *markdownRenderState) ([
 func renderMarkdownGemtextFencedCode(lines []string, start int, marker string) (string, int, error) {
 	body := []string{}
 	for i := start + 1; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimLeft(lines[i], " \t"), marker) {
+		if closesMarkdownFence(lines[i], marker) {
 			return "```\n" + strings.Join(body, "\n") + "\n```", i + 1, nil
 		}
 		if strings.HasPrefix(lines[i], "```") {
@@ -861,20 +863,11 @@ func ValidateMarkdownSource(body string, baseLine int) error {
 	if baseLine < 1 {
 		baseLine = 1
 	}
-	inFence := false
-	fence := ""
+	var fence markdownFence
 	inCodeSpan := false
 	for idx, line := range strings.Split(body, "\n") {
 		lineNo := baseLine + idx
-		if inFence {
-			if strings.HasPrefix(strings.TrimLeft(line, " \t"), fence) {
-				inFence = false
-			}
-			continue
-		}
-		if marker, ok := fencedCodeMarker(line); ok {
-			inFence = true
-			fence = marker
+		if fence.consume(line) {
 			inCodeSpan = false
 			continue
 		}
@@ -922,19 +915,41 @@ func ValidateMarkdownSource(body string, baseLine int) error {
 
 func fencedCodeMarker(line string) (string, bool) {
 	trimmed := strings.TrimLeft(line, " \t")
-	if strings.HasPrefix(trimmed, "```") {
-		return "```", true
+	if !strings.HasPrefix(trimmed, "```") && !strings.HasPrefix(trimmed, "~~~") {
+		return "", false
 	}
-	if strings.HasPrefix(trimmed, "~~~") {
-		return "~~~", true
+	n := 3
+	for n < len(trimmed) && trimmed[n] == trimmed[0] {
+		n++
 	}
-	return "", false
+	return trimmed[:n], true
+}
+
+func closesMarkdownFence(line, marker string) bool {
+	line = strings.Trim(line, " \t")
+	return strings.HasPrefix(line, marker) && strings.TrimLeft(line[len(marker):], marker[:1]) == ""
+}
+
+type markdownFence string
+
+// consume reports whether this line belongs to a fenced block, including
+// the opening and closing lines. Preprocessing must leave all of it alone.
+func (f *markdownFence) consume(line string) bool {
+	if *f != "" {
+		if closesMarkdownFence(line, string(*f)) {
+			*f = ""
+		}
+		return true
+	}
+	marker, ok := fencedCodeMarker(line)
+	*f = markdownFence(marker)
+	return ok
 }
 
 func renderFencedCode(lines []string, start int, marker string) (string, int, error) {
 	body := []string{}
 	for i := start + 1; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimLeft(lines[i], " \t"), marker) {
+		if closesMarkdownFence(lines[i], marker) {
 			return "<pre><code>" + html.EscapeString(strings.Join(body, "\n")) + "</code></pre>", i + 1, nil
 		}
 		body = append(body, lines[i])

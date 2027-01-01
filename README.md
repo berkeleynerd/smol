@@ -330,6 +330,13 @@ In ATX headings, separate closing hashes with a space or tab. For example,
 they enclose. Underscores within identifiers such as `MAX_RETRY_COUNT` and
 asterisks in `2 * 3 * 4` or `2*3*4` stay literal.
 
+Open a code block with at least three backticks or tildes. Close it with
+at least as many of the same character on a line by itself. Inside the
+block, shorter fences and footnote definitions remain literal. Use four
+backticks to show a three-backtick example in XHTML. Gemtext cannot
+represent a code line beginning with three backticks, so that build fails
+with a diagnostic.
+
 ### Opt-in annotated text
 
 The `annotated-text-v1` extension is intended for source texts whose printed

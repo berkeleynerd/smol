@@ -160,19 +160,10 @@ func collectAnnotatedFootnotes(input string) ([]string, map[string]string, map[s
 	out := []string{}
 	defs := map[string]string{}
 	notes := map[string][]string{}
-	fence := ""
+	var fence markdownFence
 	for i := 0; i < len(lines); {
 		line := lines[i]
-		if fence != "" {
-			out = append(out, line)
-			if strings.HasPrefix(strings.TrimLeft(line, " \t"), fence) {
-				fence = ""
-			}
-			i++
-			continue
-		}
-		if marker, ok := fencedCodeMarker(line); ok {
-			fence = marker
+		if fence.consume(line) {
 			out = append(out, line)
 			i++
 			continue
