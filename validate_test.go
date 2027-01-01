@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCSSImportIsRejected(t *testing.T) {
 	if err := ValidateCSS("@import 'x.css';"); err == nil {
@@ -95,26 +98,47 @@ func TestFinalHTMLContainingExternalStylesheetIsRejected(t *testing.T) {
 	}
 }
 
-func TestFinalHTMLContainingExternalImageReferencesIsRejected(t *testing.T) {
-	tests := map[string]string{
-		"double quoted src":        `<img src="https://example.org/x.png" alt="x">`,
-		"single quoted src":        `<img src='http://example.org/x.png' alt="x">`,
-		"unquoted src":             `<img src=https://example.org/x.png alt="x">`,
-		"protocol relative src":    `<img src="//example.org/x.png" alt="x">`,
-		"external srcset":          `<img src="data:image/png;base64,AA==" srcset="/x.png 1x, https://example.org/x.png 2x" alt="x">`,
-		"protocol relative srcset": `<img src="data:image/png;base64,AA==" srcset="//example.org/x.png 2x" alt="x">`,
+const testPNGURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+const embeddedPNGSource = `src="` + testPNGURL + `"`
+
+func TestFinalHTMLRejectsImageReferences(t *testing.T) {
+	const source = "external resources are not supported: found non-embedded <img src>"
+	const alternate = "unsupported static attribute srcset"
+	for _, tc := range []struct{ name, attrs, want string }{
+		{"double quoted src", `src="https://example.org/x.png"`, source},
+		{"single quoted src", `src='http://example.org/x.png'`, source},
+		{"protocol relative src", `src="//example.org/x.png"`, source},
+		{"relative", `src="assets/x.png"`, source},
+		{"absolute", `src="/assets/x.png"`, source},
+		{"empty", `src=""`, source},
+		{"external srcset", embeddedPNGSource + ` srcset="/x.png 1x, https://example.org/x.png 2x"`, alternate},
+		{"protocol relative srcset", embeddedPNGSource + ` srcset="//example.org/x.png 2x"`, alternate},
+		{"embedded srcset", embeddedPNGSource + ` srcset="` + testPNGURL + ` 1x"`, alternate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			image := `<img alt="x" ` + tc.attrs + ` />`
+			if err := ValidateHTML(image); err == nil || err.Error() != tc.want {
+				t.Fatalf("ValidateHTML error = %v, want %q", err, tc.want)
+			}
+		})
 	}
-	for name, html := range tests {
+}
+
+func TestMalformedImageMarkup(t *testing.T) {
+	for name, image := range map[string]string{
+		"unquoted src":   `<img src=https://example.org/x.png alt="x" />`,
+		"unclosed image": `<img alt="x" ` + embeddedPNGSource + `>`,
+	} {
 		t.Run(name, func(t *testing.T) {
-			if err := ValidateHTML(html); err == nil {
-				t.Fatalf("ValidateHTML accepted external image reference")
+			if err := ValidateXHTMLDocument(xhtmlDocument("", image)); err == nil || !strings.Contains(err.Error(), "XHTML must be well-formed XML") {
+				t.Fatalf("expected XML syntax error, got %v", err)
 			}
 		})
 	}
 }
 
 func TestStaticProseAndQuotedImageDescriptions(t *testing.T) {
-	const src = `src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="`
+	const src = embeddedPNGSource
 	for _, fragment := range []string{
 		`<p>Read <cite>JavaScript: The Good Parts</cite>.</p>`,
 		`<p>Set <code>OnCalendar=daily</code>.</p>`,
@@ -132,24 +156,8 @@ func TestStaticProseAndQuotedImageDescriptions(t *testing.T) {
 }
 
 func TestFinalHTMLAllowsEmbeddedImageDataURL(t *testing.T) {
-	if err := ValidateHTML(`<img src="data:image/png;base64,AA==" alt="x" />`); err != nil {
+	if err := ValidateHTML(`<img ` + embeddedPNGSource + ` alt="x" />`); err != nil {
 		t.Fatalf("ValidateHTML rejected embedded image: %v", err)
-	}
-}
-
-func TestFinalHTMLRejectsLocalImageReferences(t *testing.T) {
-	tests := map[string]string{
-		"relative": `<img src="assets/x.png" alt="x">`,
-		"absolute": `<img src="/assets/x.png" alt="x">`,
-		"empty":    `<img src="" alt="x">`,
-		"srcset":   `<img src="data:image/png;base64,AA==" srcset="data:image/png;base64,AA== 1x" alt="x">`,
-	}
-	for name, html := range tests {
-		t.Run(name, func(t *testing.T) {
-			if err := ValidateHTML(html); err == nil {
-				t.Fatalf("ValidateHTML accepted local or alternate image reference")
-			}
-		})
 	}
 }
 

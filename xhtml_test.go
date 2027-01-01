@@ -21,7 +21,6 @@ func TestXHTMLRejectsMalformedOrHTMLIncompatibleDocuments(t *testing.T) {
 		"description before term":         xhtmlDocument("", `<dl><dd>Text</dd></dl>`),
 		"term without description":        xhtmlDocument("", `<dl><dt>Text</dt></dl>`),
 		"literal attribute whitespace":    xhtmlDocument("", "<p title=\"A\tB\">Text</p>"),
-		"unclosed image":                  xhtmlDocument("", `<img alt="x" src="data:image/png;base64,AA==">`),
 		"bare ampersand":                  xhtmlDocument("", `<p>one & two</p>`),
 		"HTML-only entity":                xhtmlDocument("", `<p>&nbsp;</p>`),
 		"unquoted attribute":              xhtmlDocument("", `<p id=x>one</p>`),
@@ -54,7 +53,6 @@ func TestXHTMLRejectsMalformedOrHTMLIncompatibleDocuments(t *testing.T) {
 		"CDATA in HTML content":           xhtmlDocument("", `<p><![CDATA[Text]]></p>`),
 		"different entity interpretation": xhtmlDocument("", `<p>&#128;</p>`),
 		"different style interpretation":  xhtmlDocument(`<style>p::before{content:"&amp;"}</style>`, ""),
-		"XHTML MIME in HTML meta":         xhtmlDocument(`<meta http-equiv="content-type" content="application/xhtml+xml; charset=UTF-8" />`, ""),
 	}
 	for name, document := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -115,6 +113,14 @@ func TestXHTMLRejectsExternalResourceBypasses(t *testing.T) {
 func TestXHTMLRequiresEarlyUTF8Declaration(t *testing.T) {
 	const meta = `<meta charset="utf-8" />`
 	base := xhtmlDocument("", "<p>Café 日本語</p>")
+	t.Run("XHTML MIME in HTML meta", func(t *testing.T) {
+		declaration := `<meta http-equiv="content-type" content="application/xhtml+xml; charset=UTF-8" />`
+		document := strings.Replace(base, meta, declaration, 1)
+		const want = "HTML-compatible encoding metadata must use text/html; charset=UTF-8"
+		if err := ValidateXHTMLDocument(document); err == nil || err.Error() != want {
+			t.Fatalf("ValidateXHTMLDocument error = %v, want %q", err, want)
+		}
+	})
 	for name, document := range map[string]string{
 		"missing":                   strings.Replace(base, meta, "", 1),
 		"duplicate":                 strings.Replace(base, meta, meta+meta, 1),
