@@ -547,11 +547,8 @@ func renderAnnotatedInline(text string, state *markdownRenderState, opts inlineO
 			}
 		}
 		if text[i] == '*' || text[i] == '_' {
-			delimiter, tag := text[i:i+1], "em"
-			if i+1 < len(text) && text[i+1] == text[i] {
-				delimiter, tag = text[i:i+2], "strong"
-			}
-			if end := findAnnotatedDelimiter(text, i+len(delimiter), delimiter); end >= 0 && end > i+len(delimiter) {
+			delimiter, tag := emphasisMarker(text, i)
+			if end := findEmphasisEnd(text, i, delimiter, true); end > i+len(delimiter) {
 				child := ctx
 				child.depth++
 				inner, err := renderAnnotatedInline(text[i+len(delimiter):end], state, opts, child)
@@ -560,8 +557,11 @@ func renderAnnotatedInline(text string, state *markdownRenderState, opts inlineO
 				}
 				out.WriteString("<" + tag + ">" + inner + "</" + tag + ">")
 				i = end + len(delimiter)
-				continue
+			} else {
+				out.WriteString(delimiter)
+				i += len(delimiter)
 			}
+			continue
 		}
 		if text[i] == '<' && isInlineHTMLStart(text, i) {
 			return "", annotationError(text, i, "inline HTML is not supported in markdown bodies")
@@ -570,32 +570,6 @@ func renderAnnotatedInline(text string, state *markdownRenderState, opts inlineO
 		i++
 	}
 	return out.String(), nil
-}
-
-func findAnnotatedDelimiter(text string, start int, delimiter string) int {
-	for i := start; i < len(text); i++ {
-		if text[i] == '\\' && i+1 < len(text) && isEscapableMarkdownByte(text[i+1]) {
-			i++
-			continue
-		}
-		if text[i] == '`' {
-			if end := strings.IndexByte(text[i+1:], '`'); end >= 0 {
-				i += end + 1
-				continue
-			}
-		}
-		if text[i] == '{' {
-			_, _, next, ok, err := annotationAt(text, i)
-			if err == nil && ok {
-				i = next - 1
-				continue
-			}
-		}
-		if strings.HasPrefix(text[i:], delimiter) {
-			return i
-		}
-	}
-	return -1
 }
 
 func renderAnnotatedFootnote(n string, state *markdownRenderState) (string, error) {

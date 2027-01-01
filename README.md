@@ -322,7 +322,13 @@ with a file and a 1-based line number:
 
 Both checks ignore content inside fenced code blocks and inline code spans, so
 literal tags and entities can still be displayed as code. Standard CommonMark
-backslash escapes (`\*`, `1\.`) are Markdown rather than HTML and are permitted.
+backslash escapes include `\*`, `1\.` and `\&`. Write `R\&D;` to display
+`R&D;` literally.
+
+In ATX headings, separate closing hashes with a space or tab. For example,
+`## Learn C# ##` displays “Learn C#”. Emphasis markers must touch the text
+they enclose. Underscores within identifiers such as `MAX_RETRY_COUNT` and
+asterisks in `2 * 3 * 4` or `2*3*4` stay literal.
 
 ### Opt-in annotated text
 

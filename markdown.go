@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type MarkdownImageResolver func(path, alt, title string) (string, error)
@@ -342,10 +343,7 @@ func renderMarkdownGemtextATXHeading(line string, state *markdownRenderState) ([
 		return nil, false, nil
 	}
 	level := len(match[1])
-	body := strings.TrimSpace(match[2])
-	if strings.HasSuffix(body, "#") {
-		body = strings.TrimSpace(strings.TrimRight(body, "#"))
-	}
+	body := atxHeadingText(match[2])
 	if idMatch := headingIDRE.FindStringSubmatch(body); idMatch != nil {
 		body = strings.TrimSpace(idMatch[1])
 	}
@@ -534,20 +532,9 @@ func renderMarkdownGemtextInline(text string, state *markdownRenderState) (strin
 				continue
 			}
 		}
-		if strings.HasPrefix(text[i:], "**") || strings.HasPrefix(text[i:], "__") {
-			rendered, nestedLinks, next, ok, err := renderMarkdownGemtextDelimited(text, i, text[i:i+2], state)
-			if err != nil {
-				return "", nil, err
-			}
-			if ok {
-				out.WriteString(rendered)
-				links = append(links, nestedLinks...)
-				i = next
-				continue
-			}
-		}
 		if text[i] == '*' || text[i] == '_' {
-			rendered, nestedLinks, next, ok, err := renderMarkdownGemtextDelimited(text, i, text[i:i+1], state)
+			marker, _ := emphasisMarker(text, i)
+			rendered, nestedLinks, next, ok, err := renderMarkdownGemtextDelimited(text, i, marker, state)
 			if err != nil {
 				return "", nil, err
 			}
@@ -555,8 +542,11 @@ func renderMarkdownGemtextInline(text string, state *markdownRenderState) (strin
 				out.WriteString(rendered)
 				links = append(links, nestedLinks...)
 				i = next
-				continue
+			} else {
+				out.WriteString(marker)
+				i += len(marker)
 			}
+			continue
 		}
 		if text[i] == '<' && isInlineHTMLStart(text, i) {
 			return "", nil, fmt.Errorf("inline HTML is not supported in markdown bodies; use a code span for literal tags")
@@ -569,13 +559,9 @@ func renderMarkdownGemtextInline(text string, state *markdownRenderState) (strin
 }
 
 func renderMarkdownGemtextDelimited(text string, start int, delimiter string, state *markdownRenderState) (string, []markdownGeminiLink, int, bool, error) {
-	end := strings.Index(text[start+len(delimiter):], delimiter)
-	if end < 0 {
-		return "", nil, start, false, nil
-	}
 	innerStart := start + len(delimiter)
-	innerEnd := innerStart + end
-	if innerEnd == innerStart {
+	innerEnd := findEmphasisEnd(text, start, delimiter, false)
+	if innerEnd <= innerStart {
 		return "", nil, start, false, nil
 	}
 	rendered, links, err := renderMarkdownGemtextInline(text[innerStart:innerEnd], state)
@@ -664,17 +650,22 @@ func normalizeGemtextText(value string) string {
 	return strings.Join(strings.Fields(value), " ")
 }
 
+func atxHeadingText(raw string) string {
+	body := strings.TrimSpace(raw)
+	before := strings.TrimRight(body, "#")
+	if before == "" || isSpace(before[len(before)-1]) {
+		return strings.TrimSpace(before)
+	}
+	return body
+}
+
 func renderATXHeading(line string, state *markdownRenderState) (string, bool, error) {
 	match := atxHeadingRE.FindStringSubmatch(line)
 	if match == nil {
 		return "", false, nil
 	}
 	level := len(match[1])
-	body := strings.TrimSpace(match[2])
-	if strings.HasSuffix(body, "#") {
-		body = strings.TrimRight(body, "#")
-		body = strings.TrimSpace(body)
-	}
+	body := atxHeadingText(match[2])
 	body, id := parseHeadingIDForState(body, state)
 	rendered, err := renderInline(body, state)
 	if err != nil {
@@ -1375,27 +1366,20 @@ func renderInlineWithOptions(text string, state *markdownRenderState, opts inlin
 				continue
 			}
 		}
-		if strings.HasPrefix(text[i:], "**") || strings.HasPrefix(text[i:], "__") {
-			rendered, next, ok, err := renderDelimitedInline(text, i, text[i:i+2], "strong", state, opts)
-			if err != nil {
-				return "", err
-			}
-			if ok {
-				out.WriteString(rendered)
-				i = next
-				continue
-			}
-		}
 		if text[i] == '*' || text[i] == '_' {
-			rendered, next, ok, err := renderDelimitedInline(text, i, text[i:i+1], "em", state, opts)
+			marker, tag := emphasisMarker(text, i)
+			rendered, next, ok, err := renderDelimitedInline(text, i, marker, tag, state, opts)
 			if err != nil {
 				return "", err
 			}
 			if ok {
 				out.WriteString(rendered)
 				i = next
-				continue
+			} else {
+				out.WriteString(marker)
+				i += len(marker)
 			}
+			continue
 		}
 		if text[i] == '<' && isInlineHTMLStart(text, i) {
 			return "", fmt.Errorf("inline HTML is not supported in markdown bodies; use a code span for literal tags")
@@ -1407,14 +1391,76 @@ func renderInlineWithOptions(text string, state *markdownRenderState, opts inlin
 	return out.String(), nil
 }
 
-func renderDelimitedInline(text string, start int, delimiter, tag string, state *markdownRenderState, opts inlineOptions) (string, int, bool, error) {
-	end := strings.Index(text[start+len(delimiter):], delimiter)
-	if end < 0 {
-		return "", start, false, nil
+// Consume a doubled marker together, even when it renders literally.
+func emphasisMarker(text string, pos int) (string, string) {
+	if pos+1 < len(text) && text[pos+1] == text[pos] {
+		return text[pos : pos+2], "strong"
 	}
+	return text[pos : pos+1], "em"
+}
+
+// Delimiters must touch their content. Keep underscores inside identifiers
+// and asterisks between digits literal.
+func emphasisBoundary(text string, pos int, delimiter string, opening bool) bool {
+	before, _ := utf8.DecodeLastRuneInString(text[:pos])
+	after, _ := utf8.DecodeRuneInString(text[pos+len(delimiter):])
+	if !opening {
+		before, after = after, before
+	}
+	if unicode.IsSpace(after) {
+		return false
+	}
+	if delimiter[0] == '_' {
+		return !unicode.IsLetter(before) && !unicode.IsNumber(before) && !unicode.IsMark(before)
+	}
+	return !unicode.IsDigit(before) || !unicode.IsDigit(after)
+}
+
+func findEmphasisEnd(text string, start int, delimiter string, annotated bool) int {
+	if !emphasisBoundary(text, start, delimiter, true) {
+		return -1
+	}
+	for i := start + len(delimiter); i < len(text); i++ {
+		if text[i] == '\\' && i+1 < len(text) && isEscapableMarkdownByte(text[i+1]) {
+			i++
+			continue
+		}
+		if text[i] == '`' {
+			if end := strings.IndexByte(text[i+1:], '`'); end >= 0 {
+				i += end + 1
+				continue
+			}
+		}
+		if annotated && text[i] == '{' {
+			_, _, next, ok, err := annotationAt(text, i)
+			if err == nil && ok {
+				i = next - 1
+				continue
+			}
+		}
+		if text[i] == delimiter[0] {
+			marker, _ := emphasisMarker(text, i)
+			// In *a***b** the pair opens the next word. Before punctuation
+			// or whitespace it closes nested strong text, as in *a **b***.
+			if len(delimiter) == 1 && len(marker) == 2 && i+3 < len(text) && text[i+2] == text[i] {
+				next, _ := utf8.DecodeRuneInString(text[i+3:])
+				if unicode.IsLetter(next) || unicode.IsNumber(next) {
+					marker = delimiter
+				}
+			}
+			if marker == delimiter && emphasisBoundary(text, i, marker, false) {
+				return i
+			}
+			i += len(marker) - 1
+		}
+	}
+	return -1
+}
+
+func renderDelimitedInline(text string, start int, delimiter, tag string, state *markdownRenderState, opts inlineOptions) (string, int, bool, error) {
 	innerStart := start + len(delimiter)
-	innerEnd := innerStart + end
-	if innerEnd == innerStart {
+	innerEnd := findEmphasisEnd(text, start, delimiter, false)
+	if innerEnd <= innerStart {
 		return "", start, false, nil
 	}
 	inner, err := renderInlineWithOptions(text[innerStart:innerEnd], state, opts)
@@ -1638,7 +1684,7 @@ func isSpecialInlineByte(value byte) bool {
 }
 
 func isEscapableMarkdownByte(value byte) bool {
-	return strings.ContainsRune(`\`+"`"+`*_{}[]()#+-.!|`, rune(value))
+	return strings.ContainsRune(`\`+"`"+`*_{}[]()#+-.!|&`, rune(value))
 }
 
 func isSpace(value byte) bool {
