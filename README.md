@@ -491,8 +491,10 @@ matching concept: headings, paragraphs, links, lists, task-list text,
 blockquotes, tables as preformatted blocks, fenced code blocks, and horizontal
 rules.
 Emphasis, strong text, inline code, and footnote markup are stripped to readable
-plain text. Markdown images are rejected for `flat-gemini-v1`; binary image
-asset copying into capsules is intentionally not implemented.
+plain text. Gemtext expands each numeric footnote in parentheses. A note
+cannot reference another note or itself. To show a literal reference inside
+a note, use a code span or escape the opening bracket as `\[^2]`.
+Markdown images and binary image copying are unsupported for `flat-gemini-v1`.
 
 `published_utc` and `updated_utc` are publisher claims, not trusted timestamps.
 Trusted timestamping belongs in the external attestation evidence, not in page

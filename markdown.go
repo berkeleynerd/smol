@@ -16,6 +16,7 @@ type MarkdownImageResolver func(path, alt, title string) (string, error)
 type markdownRenderState struct {
 	defs            map[string]string
 	used            map[string]bool
+	gemtextNote     string
 	imageResolver   MarkdownImageResolver
 	collectTOC      bool
 	blockquoteDepth int
@@ -607,12 +608,17 @@ func renderMarkdownGemtextFootnote(text string, start int, state *markdownRender
 		return "", nil, start, false, nil
 	}
 	n := match[1]
+	if state.gemtextNote != "" {
+		return "", nil, start, false, fmt.Errorf("Gemtext footnote [^%s] cannot reference [^%s]", state.gemtextNote, n)
+	}
 	body, ok := state.defs[n]
 	if !ok {
 		return "", nil, start, false, fmt.Errorf("missing footnote definition: %s", n)
 	}
 	state.used[n] = true
-	rendered, links, err := renderMarkdownGemtextInline(body, state)
+	note := *state
+	note.gemtextNote = n
+	rendered, links, err := renderMarkdownGemtextInline(body, &note)
 	if err != nil {
 		return "", nil, start, false, err
 	}

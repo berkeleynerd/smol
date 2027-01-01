@@ -194,6 +194,19 @@ func TestMarkdownXHTMLFootnoteBodiesAreNotRecursivelyScanned(t *testing.T) {
 	}
 }
 
+func TestMarkdownGemtextFootnotes(t *testing.T) {
+	for _, body := range []string{"See [^2]", "*See [^2]*"} {
+		input := "Text.[^1]\n\n[^1]: " + body + "\n[^2]: Other note."
+		if _, err := RenderMarkdownGemtext(input); err == nil || !strings.Contains(err.Error(), "footnote [^1] cannot reference [^2]") {
+			t.Errorf("nested note %q returned %v", body, err)
+		}
+	}
+	input := "A.[^1] B.[^1]\n\n[^1]: See `[^2]` or \\[^3]."
+	if got, err := RenderMarkdownGemtext(input); err != nil || got != "A. (See [^2] or [^3].) B. (See [^2] or [^3].)" {
+		t.Errorf("repeated note with literal examples = %q, %v", got, err)
+	}
+}
+
 func TestMarkdownXHTMLRejectsMalformedSyntax(t *testing.T) {
 	tests := map[string]string{
 		"unclosed fence": "```text\nmissing close",
