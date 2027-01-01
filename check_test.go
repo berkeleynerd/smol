@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/base64"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -277,6 +280,47 @@ func TestDecodeManifestMapPreservesExtraFields(t *testing.T) {
 	manifest := decodeManifestMap(t, comment)
 	if manifest["extra_field"] != "preserved" {
 		t.Fatalf("extra_field = %#v, want preserved", manifest["extra_field"])
+	}
+}
+
+func TestCheckPathSelectedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "build")
+	writeText(t, filepath.Join(root, "index.html"), xhtmlDocument("", "<p>Home</p>"))
+	writeText(t, filepath.Join(root, "sub", "second.html"), xhtmlDocument("", "<p>Two</p>"))
+	outside := filepath.Join(dir, "outside")
+	writeText(t, filepath.Join(outside, "invalid.html"), "<script>ignored</script>")
+	current := filepath.Join(dir, "current")
+	missing := filepath.Join(dir, "missing")
+	for link, target := range map[string]string{
+		current: root, missing: filepath.Join(dir, "absent"), filepath.Join(root, "extra"): outside,
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, selected := range []string{root, current, missing} {
+		var first string
+		for _, suffix := range []string{"", string(os.PathSeparator)} {
+			path := selected + suffix
+			var out strings.Builder
+			err := CheckPath(CheckOptions{Path: path, Stdout: &out})
+			if selected == missing {
+				if !errors.Is(err, os.ErrNotExist) || out.Len() != 0 {
+					t.Errorf("CheckPath(%q) = %v, %q, want missing target", path, err, out.String())
+				}
+				continue
+			}
+			got := out.String()
+			if err != nil || strings.Count(got, "ok: ") != 2 || !strings.Contains(got, "/index.html") || !strings.Contains(got, "/sub/second.html") {
+				t.Errorf("CheckPath(%q) = %v, %q, want only two local pages", path, err, got)
+			}
+			if suffix == "" {
+				first = got
+			} else if got != first {
+				t.Errorf("trailing separator changed results for %q: %q vs %q", selected, got, first)
+			}
+		}
 	}
 }
 

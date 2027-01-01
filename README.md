@@ -543,6 +543,9 @@ smol check --mode flat-gemini-v1 public
 The default `xhtml5` mode checks `.html`, `.htm`, and `.xhtml` files using the
 same XML, HTML structure, and static-resource policy for both route layouts.
 Use `--mode flat-gemini-v1` for Gemini. `.gmi` files are validated as Gemtext.
+If you select a directory link, `smol check current` and `smol check current/`
+both check the target and report the resolved paths. The walk skips nested
+directory links.
 `smol check` also validates manifest syntax and declared region hashes when a
 manifest is present. It does not verify cryptographic signatures.
 

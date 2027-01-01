@@ -58,7 +58,13 @@ func CheckPath(opts CheckOptions) error {
 			return err
 		}
 	} else {
-		err = filepath.WalkDir(opts.Path, func(path string, entry os.DirEntry, err error) error {
+		// Stat follows a selected directory link, but WalkDir would otherwise
+		// treat it as a leaf. Resolve only the root before walking.
+		root, err := filepath.EvalSymlinks(opts.Path)
+		if err != nil {
+			return err
+		}
+		err = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 			if err != nil {
 				checked++
 				failed++
