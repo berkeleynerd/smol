@@ -673,6 +673,15 @@ smol build --sign-key FINGERPRINT
 smol build --sign-key FINGERPRINT --attest /path/to/attested-html
 ```
 
+### Preserve signed pages
+
+A rebuild can produce a different signature even when the page bytes match.
+Keep the original signed pages so readers can verify them if the site goes offline.
+
+- Copy the signed `.html` files from `public/` unchanged to offline storage.
+- Include the public certificate and leave the private key on the signing machine.
+- Give readers a separate way to confirm the full signing fingerprint.
+
 ### Reproducing the bytes you sign
 
 Use the same source files, site configuration, templates, assets, generator
