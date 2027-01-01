@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -73,7 +74,7 @@ func ResolveAttestTool(opts AttestResolverOptions) (string, error) {
 		for _, siblingName := range []string{"attest", "attested-html"} {
 			siblingDir := filepath.Clean(filepath.Join(executableDir, "..", siblingName))
 			for _, binaryName := range []string{"attest", "attested-html"} {
-				candidate := filepath.Join(siblingDir, binaryName)
+				candidate := filepath.Join(siblingDir, nativeSignerName(binaryName))
 				searched = append(searched, candidate)
 				if isExecutableFile(candidate) {
 					return candidate, nil
@@ -89,7 +90,7 @@ func ResolveAttestTool(opts AttestResolverOptions) (string, error) {
 					notes = append(notes, "cannot build sibling signer without a temp directory: "+siblingDir)
 					continue
 				}
-				out := filepath.Join(opts.TempDir, "smol-attest-signer-"+siblingName)
+				out := filepath.Join(opts.TempDir, nativeSignerName("smol-attest-signer-"+siblingName))
 				fmt.Fprintf(opts.Stdout, "building signer from %s\n", siblingDir)
 				if err := buildGoSigner(siblingDir, out); err != nil {
 					notes = append(notes, err.Error())
@@ -103,8 +104,16 @@ func ResolveAttestTool(opts AttestResolverOptions) (string, error) {
 	return "", AttestResolutionError{Searched: searched, Notes: notes}
 }
 
+func nativeSignerName(path string) string {
+	if runtime.GOOS == "windows" && filepath.Ext(path) == "" {
+		return path + ".exe"
+	}
+	return path
+}
+
 func executablePath(path string, lookPath func(string) (string, error)) (string, error) {
-	if strings.ContainsRune(path, filepath.Separator) {
+	if strings.Contains(filepath.ToSlash(path), "/") || filepath.VolumeName(path) != "" {
+		path = nativeSignerName(path)
 		if isExecutableFile(path) {
 			return path, nil
 		}
@@ -131,8 +140,11 @@ func defaultExecutableDir() (string, error) {
 
 func isExecutableFile(path string) bool {
 	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
+	if err != nil || !info.Mode().IsRegular() {
 		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Ext(path), ".exe")
 	}
 	return info.Mode().Perm()&0o111 != 0
 }

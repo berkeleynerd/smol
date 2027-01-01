@@ -5,10 +5,60 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestResolveAttestNativeExecutable(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "local tools")
+	sibling := filepath.Join(root, "attest")
+	writeTinySignerProject(t, sibling, "")
+	binary := filepath.Join(sibling, "attest")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	if err := buildGoSigner(sibling, binary); err != nil {
+		t.Fatal(err)
+	}
+	noPath := func(string) (string, error) { return "", exec.ErrNotFound }
+	check := func(t *testing.T, opts AttestResolverOptions) {
+		t.Helper()
+		got, err := ResolveAttestTool(opts)
+		if err != nil || filepath.Clean(got) != binary {
+			t.Fatalf("resolved %q, %v, want %q", got, err, binary)
+		}
+		checkTinySigner(t, got)
+	}
+	t.Run("explicit", func(t *testing.T) {
+		check(t, AttestResolverOptions{ExplicitPath: binary, LookPath: noPath})
+		if runtime.GOOS == "windows" {
+			check(t, AttestResolverOptions{ExplicitPath: filepath.ToSlash(strings.TrimSuffix(binary, ".exe")), LookPath: noPath})
+		}
+	})
+	t.Run("sibling", func(t *testing.T) {
+		check(t, AttestResolverOptions{ExecutableDir: filepath.Join(root, "smol"), LookPath: noPath})
+	})
+	t.Run("PATH", func(t *testing.T) {
+		t.Setenv("PATH", sibling)
+		check(t, AttestResolverOptions{ExecutableDir: t.TempDir()})
+	})
+	t.Run("non-executable", func(t *testing.T) {
+		input := filepath.Join(root, "notes.txt")
+		writeText(t, input, "ordinary text")
+		directory := filepath.Join(root, "directory.exe")
+		if err := os.Mkdir(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{input, directory} {
+			_, err := ResolveAttestTool(AttestResolverOptions{ExplicitPath: path, LookPath: noPath})
+			if err == nil || !strings.Contains(err.Error(), "explicit signer is not executable") {
+				t.Fatalf("expected a non-executable error for %q, got %v", path, err)
+			}
+		}
+	})
+}
 
 func TestResolveAttestExplicitPathWins(t *testing.T) {
 	dir := t.TempDir()
@@ -104,11 +154,11 @@ func TestResolveAttestBuildsSiblingStdlibGoProject(t *testing.T) {
 	if !isExecutableFile(got) {
 		t.Fatalf("built signer is not executable: %s", got)
 	}
-	if _, err := os.Stat(filepath.Join(project, "attest")); !os.IsNotExist(err) {
-		t.Fatalf("sibling project was mutated or unexpected stat error: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(project, "attested-html")); !os.IsNotExist(err) {
-		t.Fatalf("sibling project was mutated or unexpected stat error: %v", err)
+	checkTinySigner(t, got)
+	for _, name := range []string{"attest", "attested-html", "attest.exe", "attested-html.exe"} {
+		if _, err := os.Stat(filepath.Join(project, name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected sibling binary %q or stat error: %v", name, err)
+		}
 	}
 }
 
@@ -617,6 +667,20 @@ printf '\n<!--FAKE-SIGNED key=%s-->\n' "$3" >> "$5"
 		t.Fatalf("WriteFile(fake signer): %v", err)
 	}
 	return path
+}
+
+func checkTinySigner(t *testing.T, tool string) {
+	t.Helper()
+	dir := t.TempDir()
+	input := filepath.Join(dir, "page.html")
+	output := filepath.Join(dir, "signed.html")
+	writeText(t, input, "test page")
+	if err := SignHTML(tool, "test", input, output); err != nil {
+		t.Fatal(err)
+	}
+	if readText(t, output) != "test page\n<!--TINY-SIGNED-->\n" {
+		t.Fatal("unexpected test signer output")
+	}
 }
 
 func writeTinySignerProject(t *testing.T, dir, goModExtra string) {

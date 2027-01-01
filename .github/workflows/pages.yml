@@ -24,6 +24,8 @@ jobs:
         run: go test -count=1 -v -run '^TestReproducible' .
       - name: Check forced output paths on the runner's filesystem
         run: go test -count=1 -v -run '^TestForceOutputDirectoryIdentity$' .
+      - name: Resolve and run a native test signer
+        run: go test -count=1 -v -run '^TestResolveAttest(NativeExecutable|BuildsSiblingStdlibGoProject)$' .
 
   signed-page:
     runs-on: ubuntu-latest

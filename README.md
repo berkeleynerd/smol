@@ -712,11 +712,11 @@ Signed builds require:
 
 `--sign-key` and `smol.json.sign_key` name a key ID or fingerprint, not a
 secret. Private signing keys should not be placed in this repository or in cloud
-workspaces. For platform-specific setup, see the attest guides for
-[macOS](https://github.com/berkeleynerd/attest/blob/main/docs/setup/macos.md),
-[Linux](https://github.com/berkeleynerd/attest/blob/main/docs/setup/linux.md),
-[OpenBSD](https://github.com/berkeleynerd/attest/blob/main/docs/setup/openbsd.md),
-and [Windows](https://github.com/berkeleynerd/attest/blob/main/docs/setup/windows.md).
+workspaces. See [Build and test attest](https://github.com/berkeleynerd/attest#build-and-test)
+for the CLI prerequisites. On Windows, run `go build -o attest.exe .` in
+the attest checkout. Put its directory on `PATH` or pass the full path
+with `--attest`, for example `--attest "C:\Local Tools\attest.exe"`.
+On Unix, the signer file must have execute permission.
 
 ### Build unsigned
 
