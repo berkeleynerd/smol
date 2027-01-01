@@ -53,7 +53,7 @@ var (
 	rawFootnoteRefRE     = regexp.MustCompile(`\[\^([0-9]+)\]`)
 	atxHeadingRE         = regexp.MustCompile(`^(#{1,6})[ \t]+(.+?)\s*$`)
 	headingIDRE          = regexp.MustCompile(`^(.*?)[ \t]+\{#([A-Za-z0-9][A-Za-z0-9_-]*)\}$`)
-	tocLinkLabelRE       = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	tocLinkStartRE       = regexp.MustCompile(`!?\[([^\]]*)\]\(`)
 	footnoteAnchorIDRE   = regexp.MustCompile(`^cb[0-9]+$`)
 	setextHeadingRE      = regexp.MustCompile(`^[ \t]*(=+|-+)[ \t]*$`)
 	tableSeparatorCellRE = regexp.MustCompile(`^:?-{3,}:?$`)
@@ -758,7 +758,22 @@ func collectTOCHeading(state *markdownRenderState, level int, body, id string) (
 // its label.
 func stripTOCMarkup(body string) string {
 	body = rawFootnoteRefRE.ReplaceAllString(body, " ")
-	return tocLinkLabelRE.ReplaceAllString(body, "$1")
+	var out strings.Builder
+	for {
+		match := tocLinkStartRE.FindStringSubmatchIndex(body)
+		if match == nil {
+			break
+		}
+		end := findClosingParen(body, match[1])
+		if end < 0 {
+			break
+		}
+		out.WriteString(body[:match[0]])
+		out.WriteString(body[match[2]:match[3]])
+		body = body[end+1:]
+	}
+	out.WriteString(body)
+	return out.String()
 }
 
 func slugifyHeadingID(text string) string {
@@ -1562,6 +1577,7 @@ func findClosing(text string, start int, close byte) int {
 
 func findClosingParen(text string, start int) int {
 	var quote byte
+	depth := 0
 	for i := start; i < len(text); i++ {
 		if text[i] == '\\' {
 			i++
@@ -1577,8 +1593,14 @@ func findClosingParen(text string, start int) int {
 			quote = text[i]
 			continue
 		}
-		if text[i] == ')' {
-			return i
+		switch text[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				return i
+			}
+			depth--
 		}
 	}
 	return -1

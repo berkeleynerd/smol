@@ -529,7 +529,7 @@ func TestMarkdownSetextExplicitAnchor(t *testing.T) {
 }
 
 func TestMarkdownTOCStripsLinkAndImageMarkupFromEntries(t *testing.T) {
-	input := "## See [docs](a.html) now\n\nText.\n\n## Shot ![tiny icon](pic.png) list\n\nMore.\n"
+	input := "## See [docs](a_(v1).html) now\n\nText.\n\n## Shot ![tiny icon](pic.png) list\n\nMore.\n"
 	html, toc, err := RenderMarkdownXHTMLDocument(input, func(path, alt, title string) (string, error) {
 		return `<img src="data:image/png;base64,AA==" alt="` + alt + `">`, nil
 	}, true)
@@ -543,7 +543,7 @@ func TestMarkdownTOCStripsLinkAndImageMarkupFromEntries(t *testing.T) {
 	if !reflect.DeepEqual(toc, want) {
 		t.Fatalf("toc = %#v, want %#v", toc, want)
 	}
-	if !strings.Contains(html, `<h2 id="see-docs-now">See <a href="a.html">docs</a> now</h2>`) {
+	if !strings.Contains(html, `<h2 id="see-docs-now">See <a href="a_(v1).html">docs</a> now</h2>`) {
 		t.Fatalf("heading lost its rendered link: %s", html)
 	}
 }

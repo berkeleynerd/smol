@@ -436,7 +436,9 @@ and signing model are unchanged.
 Task-list items render as static list text with checkbox glyphs, not form
 controls or JavaScript. Markdown links may use relative URLs, fragments,
 `http://`, `https://`, `gemini://`, and `mailto:`. `javascript:`, `data:`, and
-unsupported URL schemes are rejected.
+unsupported URL schemes are rejected. Link destinations can include balanced
+parentheses, as in `[Go](https://example.org/Go_(language))`. Percent-encode
+unpaired parentheses as `%28` or `%29`.
 
 Markdown images use this form:
 
