@@ -246,6 +246,51 @@ func TestSwapPrepareCollisionDoesNotCleanUnownedStage(t *testing.T) {
 	}
 }
 
+func TestSwapDistinguishesActivationAndBackupCleanupFailures(t *testing.T) {
+	for _, tc := range []struct{ name, shim, live string }{
+		{"activation", `mv() { if [ "$1" = "$stage" ] && [ "$2" = "$target" ]; then echo simulated >&2; return 21; fi; command mv "$@"; }`, "old"},
+		{"backup cleanup", `rm() { if [ "$2" = "$backup" ]; then echo simulated >&2; return 28; fi; command rm "$@"; }`, "new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "live")
+			writeText(t, filepath.Join(target, "index.html"), "old")
+			plan := swapPlanFixture(t, target, "new")
+			if output, err := runSwapScript(t, plan.commands[0].Stdin); err != nil {
+				t.Fatalf("prepare: %v %s", err, output)
+			}
+			writeText(t, filepath.Join(plan.stage, "index.html"), "new")
+			// Capture only stderr and fail just the selected operation.
+			output, err := runSwapScript(t, "exec >/dev/null\n"+tc.shim+"\n"+plan.commands[2].Stdin)
+			msg := string(output)
+			if err == nil || !strings.Contains(msg, "simulated") {
+				t.Fatalf("expected simulated failure: %v %s", err, msg)
+			}
+			if got := readText(t, filepath.Join(target, "index.html")); got != tc.live {
+				t.Fatalf("live content = %q, want %q", got, tc.live)
+			}
+			for _, path := range []string{plan.stage, remoteLockPath(target)} {
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Fatalf("expected %s to be gone, got %v", path, err)
+				}
+			}
+			backups, err := filepath.Glob(filepath.Join(dir, ".live.smol-backup-*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.live == "old" {
+				if len(backups) != 0 || strings.Contains(msg, "New publication is active") ||
+					!strings.Contains(msg, "Previous publication restored at "+target) {
+					t.Fatalf("unexpected rollback state: %v %s", backups, msg)
+				}
+			} else if len(backups) != 1 || readText(t, filepath.Join(backups[0], "index.html")) != "old" ||
+				!strings.Contains(msg, "New publication is active at "+target) || !strings.Contains(msg, backups[0]) {
+				t.Fatalf("active target or retained backup missing: %v %s", backups, msg)
+			}
+		})
+	}
+}
+
 func TestSwapRollbackFailureRetainsBackup(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "live")

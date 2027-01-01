@@ -632,7 +632,14 @@ and backup directory. A target-specific `.NAME.smol-lock` directory serializes
 activation and rollback; an overlapping activation fails without changing the
 live target, and can be retried after the active publication finishes. A failed
 activation restores the previous target where possible and retains its uniquely
-named backup if restoration fails. Transfer/check failures clean only their own
+named backup if restoration fails.
+
+If cleanup fails after activation, the command exits with an error and
+identifies the active target and any remaining backup. Inspect the reported
+paths before retrying. The new site is already active, and an interrupted
+cleanup may have removed part of the backup.
+
+Transfer/check failures clean only their own
 staging. A lost setup connection may leave an orphan stage; a killed remote
 process or host crash may leave a lock or backup. Inspect those paths and confirm
 no publisher is active before recovering them; locks are never stolen based on
