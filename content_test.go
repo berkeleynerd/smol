@@ -137,6 +137,11 @@ func TestParseContentFrontMatter(t *testing.T) {
 			wantMeta: ContentMeta{Summary: "Done"},
 			wantBody: "Body.\n",
 		},
+		"foreign block after scalar": {
+			input:    "---\nsummary: First\nparams:\n  url: https://example.org/\n  nested:\n    label: Text\ntitle: Last\n---\nBody.\n",
+			wantMeta: ContentMeta{Summary: "First", Title: "Last"},
+			wantBody: "Body.\n",
+		},
 		"unknown list of maps ignored": {
 			input: "---\nresources:\n- name: hero\n  src: hero.jpg\nsummary: Done\n---\nBody.\n",
 			wantMeta: ContentMeta{
@@ -292,6 +297,18 @@ func TestParseContentFrontMatterErrors(t *testing.T) {
 		"nested recognized under unknown": {
 			input: "---\nparams:\n  draft: true\n---\nBody.\n",
 			want:  `nested recognized under unknown:3: invalid front matter: recognized key "draft" found nested under unknown key "params"; move it to column 0 or remove the tool-specific block`,
+		},
+		"summary URL": {
+			input: "---\nsummary: First line\n  https://example.org/\n---\nBody.\n",
+			want:  "summary URL:3: invalid front matter: unexpected indentation",
+		},
+		"summary block": {
+			input: "---\r\nsummary: |\r\n\r\n\tDetails: More\r\n---\r\nBody.\r\n",
+			want:  "summary block:4: invalid front matter: unexpected indentation",
+		},
+		"title continuation": {
+			input: "---\ntitle: One\n  Part: Two\n---\nBody.\n",
+			want:  "title continuation:3: invalid front matter: unexpected indentation",
 		},
 		"over-indented recognized key": {
 			input: "---\ntags:\n  - a\n    title: Hidden\n---\nBody.\n",

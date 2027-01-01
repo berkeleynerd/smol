@@ -515,6 +515,11 @@ func parseFrontMatterLines(lines []frontMatterLine, path string) (ContentMeta, e
 			if err := checkDraftKeyCase(key); err != nil {
 				return ContentMeta{}, frontMatterError(path, lines[i].no, err.Error())
 			}
+			// Block parsers consume their children. Never treat a leftover
+			// indented line such as a URL as an unknown top-level field.
+			if lines[i].indent != 0 {
+				return ContentMeta{}, frontMatterError(path, lines[i].no, "unexpected indentation: start top-level keys at column 0 and keep scalar values on one line")
+			}
 			next, errLine, err := skipUnknownFrontMatterBlock(lines, i, lines[i].indent, key)
 			if err != nil {
 				return ContentMeta{}, frontMatterError(path, errLine, err.Error())

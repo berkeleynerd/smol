@@ -229,10 +229,10 @@ grammar is:
 | Leading blank before fence | Not front matter; the entire file is body content. |
 | Line endings | LF and CRLF are accepted. CR-only front matter is rejected. |
 | Quoted keys | Surrounding matched `'...'` or `"..."` is stripped before key recognition; keys may not contain whitespace. |
-| Unknown top-level keys | Ignored, including inline values, indented child blocks, key-indent list items, and nested maps. |
+| Unknown top-level keys | Start the key at column 0. smol ignores the field, including inline values, indented child blocks, key-indent list items, and nested maps. |
 | Draft flag | Spell the key `draft` at column 0. A case variant such as `Draft` stops the build. Use `draft: true` to omit a page or post and `draft: false` to include it. |
 | Recognized nested under unknown | Top-level smol keys nested under unknown metadata are rejected so safety fields such as `draft` are not silently ignored. |
-| Scalars | Bare strings, double-quoted JSON strings, and single-quoted strings. |
+| Scalars | Keep each bare string, double-quoted JSON string, or single-quoted string on one line. Indented continuations stop the build. |
 | Bare scalars starting with `'` | Parsed as single-quoted and must close; use double quotes or doubled apostrophes for leading apostrophe text. |
 | Single quotes | `''` becomes `'`; backslashes are literal; trailing text after the closing quote is rejected. |
 | Lists | Inline `[a, "b, c", 'd']` or block lists at/deeper than the key indentation. Quotes delimit inline items only when they start an item, so apostrophes inside bare items are literal. Empty inline list `[]` is valid; bare `tags:` with no items is rejected. Top-level block lists are flat. The first non-list line ends a block list. |
