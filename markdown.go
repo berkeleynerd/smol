@@ -17,6 +17,7 @@ type markdownRenderState struct {
 	defs            map[string]string
 	used            map[string]bool
 	gemtextNote     string
+	quotedLinks     []markdownGeminiLink
 	imageResolver   MarkdownImageResolver
 	collectTOC      bool
 	blockquoteDepth int
@@ -279,12 +280,13 @@ func renderMarkdownGemtextBlocks(lines []string, state *markdownRenderState) (st
 
 		if i+1 < len(lines) {
 			if level, ok := setextHeadingLevel(lines[i+1]); ok && strings.TrimSpace(lines[i]) != "" {
-				text, links, err := renderMarkdownGemtextInline(strings.TrimSpace(lines[i]), state)
+				body, _ := parseHeadingID(strings.TrimSpace(lines[i]))
+				text, links, err := renderMarkdownGemtextInline(body, state)
 				if err != nil {
 					return "", err
 				}
 				out = append(out, gemtextHeading(level, text))
-				out = appendGeminiLinks(out, links)
+				out = state.appendGeminiLinks(out, links)
 				i += 2
 				continue
 			}
@@ -334,7 +336,7 @@ func renderMarkdownGemtextBlocks(lines []string, state *markdownRenderState) (st
 		if text != "" {
 			out = append(out, text)
 		}
-		out = appendGeminiLinks(out, links)
+		out = state.appendGeminiLinks(out, links)
 		i = next
 	}
 	return strings.Join(out, "\n\n"), nil
@@ -346,16 +348,13 @@ func renderMarkdownGemtextATXHeading(line string, state *markdownRenderState) ([
 		return nil, false, nil
 	}
 	level := len(match[1])
-	body := atxHeadingText(match[2])
-	if idMatch := headingIDRE.FindStringSubmatch(body); idMatch != nil {
-		body = strings.TrimSpace(idMatch[1])
-	}
+	body, _ := parseHeadingID(atxHeadingText(match[2]))
 	text, links, err := renderMarkdownGemtextInline(body, state)
 	if err != nil {
 		return nil, true, err
 	}
 	out := []string{gemtextHeading(level, text)}
-	out = appendGeminiLinks(out, links)
+	out = state.appendGeminiLinks(out, links)
 	return out, true, nil
 }
 
@@ -405,7 +404,7 @@ func renderMarkdownGemtextTable(table tableBlock, state *markdownRenderState) ([
 	}
 	tableLines = append(tableLines, "```")
 	out := []string{strings.Join(tableLines, "\n")}
-	out = appendGeminiLinks(out, links)
+	out = state.appendGeminiLinks(out, links)
 	return out, nil
 }
 
@@ -435,7 +434,10 @@ func renderMarkdownGemtextBlockquote(lines []string, start int, state *markdownR
 		inner = append(inner, stripped)
 		i++
 	}
-	rendered, err := renderMarkdownGemtextBlocks(inner, state)
+	quote := *state
+	quote.blockquoteDepth++
+	quote.quotedLinks = nil
+	rendered, err := renderMarkdownGemtextBlocks(inner, &quote)
 	if err != nil {
 		return nil, start, err
 	}
@@ -447,7 +449,7 @@ func renderMarkdownGemtextBlockquote(lines []string, start int, state *markdownR
 			out = append(out, "> "+line)
 		}
 	}
-	return []string{strings.Join(out, "\n")}, i, nil
+	return state.appendGeminiLinks([]string{strings.Join(out, "\n")}, quote.quotedLinks), i, nil
 }
 
 func renderMarkdownGemtextList(lines []string, start int, kind string, state *markdownRenderState) ([]string, int, error) {
@@ -459,7 +461,31 @@ func renderMarkdownGemtextList(lines []string, start int, kind string, state *ma
 		if !ok || marker.kind != kind {
 			break
 		}
-		text, itemLinks, err := renderMarkdownGemtextInline(marker.text, state)
+		indent := listContentIndent(lines[i], marker)
+		content := []string{marker.text}
+		i++
+		// Consume blank lines only if followed by more text in this item.
+		for j := i; j < len(lines); j++ {
+			if strings.TrimSpace(lines[j]) == "" {
+				continue
+			}
+			if indentWidth(lines[j]) < indent || isMarkdownBlockStart(lines, j, state) {
+				break
+			}
+			// The ATX matcher normally checks column zero. A heading at the
+			// item's content column also needs its own line in Gemtext.
+			if atxHeadingRE.MatchString(strings.TrimLeft(lines[j], " \t")) {
+				break
+			}
+			if j+1 < len(lines) && indentWidth(lines[j+1]) >= indent {
+				if _, heading := setextHeadingLevel(lines[j+1]); heading {
+					break
+				}
+			}
+			content = append(content, stripIndent(lines[j], indent))
+			i = j + 1
+		}
+		text, itemLinks, err := renderMarkdownGemtextInline(strings.Join(content, " "), state)
 		if err != nil {
 			return nil, start, err
 		}
@@ -475,13 +501,18 @@ func renderMarkdownGemtextList(lines []string, start int, kind string, state *ma
 		}
 		out = append(out, prefix+text)
 		links = append(links, itemLinks...)
-		i++
 	}
-	out = appendGeminiLinks(out, links)
+	out = state.appendGeminiLinks(out, links)
 	return out, i, nil
 }
 
 func renderMarkdownGemtextInline(text string, state *markdownRenderState) (string, []markdownGeminiLink, error) {
+	// Normalize once after joining spans so emphasis cannot erase word breaks.
+	rendered, links, err := renderMarkdownGemtextSpan(text, state)
+	return normalizeGemtextText(rendered), links, err
+}
+
+func renderMarkdownGemtextSpan(text string, state *markdownRenderState) (string, []markdownGeminiLink, error) {
 	var out strings.Builder
 	var links []markdownGeminiLink
 	for i := 0; i < len(text); {
@@ -554,7 +585,7 @@ func renderMarkdownGemtextInline(text string, state *markdownRenderState) (strin
 		out.WriteString(text[i:next])
 		i = next
 	}
-	return normalizeGemtextText(out.String()), links, nil
+	return out.String(), links, nil
 }
 
 func renderMarkdownGemtextDelimited(text string, start int, delimiter string, state *markdownRenderState) (string, []markdownGeminiLink, int, bool, error) {
@@ -563,7 +594,7 @@ func renderMarkdownGemtextDelimited(text string, start int, delimiter string, st
 	if innerEnd <= innerStart {
 		return "", nil, start, false, nil
 	}
-	rendered, links, err := renderMarkdownGemtextInline(text[innerStart:innerEnd], state)
+	rendered, links, err := renderMarkdownGemtextSpan(text[innerStart:innerEnd], state)
 	if err != nil {
 		return "", nil, start, false, err
 	}
@@ -628,7 +659,13 @@ func renderMarkdownGemtextFootnote(text string, start int, state *markdownRender
 	return " (" + rendered + ")", links, start + len(match[0]), true, nil
 }
 
-func appendGeminiLinks(out []string, links []markdownGeminiLink) []string {
+func (state *markdownRenderState) appendGeminiLinks(out []string, links []markdownGeminiLink) []string {
+	// Only actual Markdown links move outside the outermost quote. Literal
+	// lines beginning with => in quoted code stay in the quote.
+	if state.blockquoteDepth > 0 {
+		state.quotedLinks = append(state.quotedLinks, links...)
+		return out
+	}
 	for _, link := range links {
 		label := singleLineGemtext(link.label)
 		if label == "" || label == link.url {

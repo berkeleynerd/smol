@@ -358,6 +358,31 @@ if x < y {
 	}
 }
 
+func TestMarkdownGemtextBlocks(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"one* two *three", "one* two *three"},
+		{"one *two* three", "one two three"},
+		{"one*` two `*three", "one two three"},
+		{"- First\n  continued.\n- Next.", "* First continued.\n\n* Next."},
+		{"12. Read\n    [more](more.gmi)\nOutside.", "* 12. Read more\n\n=> more.gmi more\n\nOutside."},
+		{"- [x] Done\n  today.\n\n  Finished.", "* [x] Done today. Finished."},
+		{"- Item\n\n  Section {#custom}\n  -------", "* Item\n\n## Section"},
+		{"- Item\n\n  ## Heading", "* Item\n\n## Heading"},
+		{"- First\n  second\n  third\n---", "* First second third\n\n---"},
+		{"- [One](1.gmi)\n\n- [Two](2.gmi)", "* One\n\n=> 1.gmi One\n\n* Two\n\n=> 2.gmi Two"},
+		{"> See [docs](gemini://example.org).", "> See docs.\n\n=> gemini://example.org docs"},
+		{"> > [Read](more.gmi)", "> > Read\n\n=> more.gmi Read"},
+		{"> `=> literal`", "> => literal"},
+		{"> ~~~\n> => literal\n> ~~~", "> ```\n> => literal\n> ```"},
+		{"Section {#custom}\n-------", "## Section"},
+		{"## Section {#custom}", "## Section"},
+	} {
+		if got, err := RenderMarkdownGemtext(tc.input); err != nil || got != tc.want {
+			t.Errorf("RenderMarkdownGemtext(%q) = %q, %v, want %q", tc.input, got, err, tc.want)
+		}
+	}
+}
+
 func TestMarkdownGemtextTableColumnWidths(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"| X | YZ |\n| --- | --- |\n| 1 | 23 |",

@@ -495,7 +495,9 @@ and fenced preformatted blocks.
 Markdown-to-Gemini conversion preserves document shape where Gemtext has a
 matching concept: headings, paragraphs, links, lists, task-list text,
 blockquotes, tables as preformatted blocks, fenced code blocks, and horizontal
-rules.
+rules. Indented continuation text stays on the same line as its list item.
+Links in quotations appear after the outermost quote as separate `=>` lines.
+Both ATX and Setext headings omit explicit anchor IDs.
 Emphasis, strong text, inline code, and footnote markup are stripped to readable
 plain text. Gemtext expands each numeric footnote in parentheses. A note
 cannot reference another note or itself. To show a literal reference inside
