@@ -78,7 +78,7 @@ func TestPublishRejectsUnverifiedPagesBeforeTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := filepath.Join(site, "public")
-	signedFixture := func(dir, document string) {
+	signedFixture := func(t *testing.T, dir, document string) {
 		t.Helper()
 		input := filepath.Join(t.TempDir(), "input.html")
 		writeText(t, input, document)
@@ -87,70 +87,71 @@ func TestPublishRejectsUnverifiedPagesBeforeTransport(t *testing.T) {
 			t.Fatalf("sign fixture: %v %s", err, out)
 		}
 	}
-	cases := map[string]func(string){
-		"unsigned": func(dir string) {
-			writeText(t, filepath.Join(dir, "index.html"), xhtmlDocument("", "<p>Unsigned</p>"))
-			os.Remove(filepath.Join(dir, "index.html.gz"))
-		},
-		"signed external resource": func(dir string) {
-			signedFixture(dir, xhtmlDocument("", `<p style="background:url(https://example.invalid/image.png)">Signed but not self-contained</p>`))
-		},
-		"signed stylesheet comment bypass": func(dir string) {
-			signedFixture(dir, xhtmlDocument(`<style>p::before{content:"/*"} body{background-image:url("https://example.invalid/image")} p::after{content:"*/"}</style>`, "<p>Signed</p>"))
-		},
-		"signed attribute comment bypass": func(dir string) {
-			signedFixture(dir, xhtmlDocument("", `<p style="--a:'/*'; background-image:url('https://example.invalid/image'); --b:'*/'">Signed</p>`))
-		},
-		"signed missing encoding": func(dir string) {
-			signedFixture(dir, strings.Replace(xhtmlDocument("", "<p>Café</p>"), `<meta charset="utf-8" />`, "", 1))
-		},
-		"modified content": func(dir string) {
-			p := filepath.Join(dir, "index.html")
-			writeText(t, p, strings.Replace(readText(t, p), "Write your page here.", "Attacker's page here.", 1))
-		},
-		"appended content": func(dir string) {
-			p := filepath.Join(dir, "index.html")
-			writeText(t, p, readText(t, p)+"<!-- Unsigned appended content -->")
-		},
-		"malformed XML": func(dir string) {
-			p := filepath.Join(dir, "index.html")
-			writeText(t, p, strings.Replace(readText(t, p), "<p>", "<p>&", 1))
-		},
-		"gzip mismatch": func(dir string) {
-			var b bytes.Buffer
-			w := gzip.NewWriter(&b)
-			w.Write([]byte("different content"))
-			w.Close()
-			writeBytes(t, filepath.Join(dir, "index.html.gz"), b.Bytes())
-		},
-		"symlink": func(dir string) {
-			if err := os.Symlink(filepath.Join(source, "index.html"), filepath.Join(dir, "other.html")); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"wrong expected key": func(dir string) {
-			replaceInFile(t, filepath.Join(site, "smol.json"), fingerprint, strings.Repeat("0", 40))
-		},
-	}
 	config := readText(t, filepath.Join(site, "smol.json"))
-	for name, mutate := range cases {
+	original := readText(t, filepath.Join(source, "index.html"))
+	check := func(name, want string, mutate func(*testing.T, string)) {
 		t.Run(name, func(t *testing.T) {
 			defer writeText(t, filepath.Join(site, "smol.json"), config)
 			dir := t.TempDir()
-			if err := copyTree(source, dir); err != nil {
-				t.Fatal(err)
-			}
-			mutate(dir)
+			// Start with just the signed page. Only the gzip case adds index.html.gz.
+			writeText(t, filepath.Join(dir, "index.html"), original)
+			mutate(t, dir)
 			runner := &recordingPublishRunner{}
 			err := PublishSite(PublishOptions{SiteDir: site, OutDir: dir, NoBuild: true, AttestPath: tool, commandRunner: runner})
-			if err == nil {
-				t.Fatal("unsafe publication accepted")
-			}
 			if len(runner.commands) != 0 {
 				t.Fatalf("transport ran before verification failed: %#v", runner.commands)
 			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("PublishSite error = %v, want %q", err, want)
+			}
 		})
 	}
+	check("unsigned", "INVALID: attestation start marker is missing", func(t *testing.T, dir string) {
+		writeText(t, filepath.Join(dir, "index.html"), xhtmlDocument("", "<p>Unsigned</p>"))
+	})
+	check("signed external resource", "inline style attribute: CSS is not supported: found resource-loading function url(", func(t *testing.T, dir string) {
+		signedFixture(t, dir, xhtmlDocument("", `<p style="background:url(https://example.invalid/image.png)">Signed but not self-contained</p>`))
+	})
+	check("signed stylesheet comment bypass", "inline style: CSS is not supported: found resource-loading function url(", func(t *testing.T, dir string) {
+		signedFixture(t, dir, xhtmlDocument(`<style>p::before{content:"/*"} body{background-image:url("https://example.invalid/image")} p::after{content:"*/"}</style>`, "<p>Signed</p>"))
+	})
+	check("signed attribute comment bypass", "inline style attribute: CSS is not supported: found resource-loading function url(", func(t *testing.T, dir string) {
+		signedFixture(t, dir, xhtmlDocument("", `<p style="--a:'/*'; background-image:url('https://example.invalid/image'); --b:'*/'">Signed</p>`))
+	})
+	check("signed missing encoding", "XHTML5 requires exactly one UTF-8 encoding declaration", func(t *testing.T, dir string) {
+		signedFixture(t, dir, strings.Replace(xhtmlDocument("", "<p>Café</p>"), `<meta charset="utf-8" />`, "", 1))
+	})
+	check("modified content", "region \"authored-content\" hash mismatch", func(t *testing.T, dir string) {
+		p := filepath.Join(dir, "index.html")
+		replaceInFile(t, p, "Write your page here.", "Attacker's page here.")
+	})
+	check("appended content", "INVALID: bytes appear after attestation end marker", func(t *testing.T, dir string) {
+		p := filepath.Join(dir, "index.html")
+		writeText(t, p, readText(t, p)+"<!-- Unsigned appended content -->")
+	})
+	check("malformed XML", "XHTML must be well-formed XML", func(t *testing.T, dir string) {
+		p := filepath.Join(dir, "index.html")
+		replaceInFile(t, p, "<p>", "<p>&")
+	})
+	check("gzip mismatch", "gzip differs from signed page: index.html.gz", func(t *testing.T, dir string) {
+		var b bytes.Buffer
+		w := gzip.NewWriter(&b)
+		if _, err := w.Write([]byte("different content")); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		writeBytes(t, filepath.Join(dir, "index.html.gz"), b.Bytes())
+	})
+	check("symlink", "publication cannot contain symlinks: other.html", func(t *testing.T, dir string) {
+		if err := os.Symlink(filepath.Join(source, "index.html"), filepath.Join(dir, "other.html")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	check("wrong expected key", "INVALID: signer fingerprint did not match trusted fingerprint", func(t *testing.T, dir string) {
+		replaceInFile(t, filepath.Join(site, "smol.json"), fingerprint, strings.Repeat("0", 40))
+	})
 }
 
 func TestPublishUploadsVerifiedSnapshotWithoutManifest(t *testing.T) {
