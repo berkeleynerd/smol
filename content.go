@@ -83,6 +83,25 @@ func LoadContent(siteDir string, site SiteConfig) ([]Page, []Page, error) {
 	return pages, posts, nil
 }
 
+func loadBuildContent(siteDir string, site SiteConfig) ([]Page, []Page, error) {
+	pages, posts, err := LoadContent(siteDir, site)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(pages) == 0 && len(posts) == 0 {
+		return nil, nil, fmt.Errorf("no pages or posts found in content/pages or content/posts")
+	}
+	pages, posts, err = resolvePageNavigations(pages, posts, site.routeStyle())
+	if err != nil {
+		return nil, nil, err
+	}
+	pages, posts = nonDraft(pages), nonDraft(posts)
+	if len(pages) == 0 && len(posts) == 0 {
+		return nil, nil, fmt.Errorf("nothing to publish: all pages and posts are drafts")
+	}
+	return pages, posts, nil
+}
+
 func loadKind(siteDir string, site SiteConfig, kind string) ([]Page, error) {
 	baseName := "pages"
 	if kind == "post" {

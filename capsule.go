@@ -10,16 +10,10 @@ func buildGeminiCapsule(siteDir string, siteCfg SiteConfig, opts BuildOptions) e
 	if opts.SignKey != "" {
 		return fmt.Errorf("signing is not supported for flat-gemini-v1")
 	}
-	pages, posts, err := LoadContent(siteDir, siteCfg)
+	pages, posts, err := loadBuildContent(siteDir, siteCfg)
 	if err != nil {
 		return err
 	}
-	pages, posts, err = resolvePageNavigations(pages, posts, siteCfg.OutputMode)
-	if err != nil {
-		return err
-	}
-	pages = nonDraft(pages)
-	posts = nonDraft(posts)
 	if len(posts) > 0 {
 		return fmt.Errorf("flat-gemini-v1 supports only pages")
 	}

@@ -98,16 +98,10 @@ func BuildSite(opts BuildOptions) error {
 	if err != nil {
 		return err
 	}
-	pages, posts, err := LoadContent(siteDir, siteCfg)
+	pages, posts, err := loadBuildContent(siteDir, siteCfg)
 	if err != nil {
 		return err
 	}
-	pages, posts, err = resolvePageNavigations(pages, posts, siteCfg.routeStyle())
-	if err != nil {
-		return err
-	}
-	pages = nonDraft(pages)
-	posts = nonDraft(posts)
 	outputs := make(map[string]Page)
 	for _, page := range append(append([]Page{}, pages...), posts...) {
 		path := outputPathFor(outDir, page.URL)

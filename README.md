@@ -568,6 +568,9 @@ Unsigned HTML remains available for local previews; `--unsigned` cannot publish
 HTML. `--no-build` verifies existing pages against the configured fingerprint;
 it cannot run signing or accept `--sign` / `--sign-key`.
 
+HTML and Gemini builds stop if no pages or posts are found or all are drafts.
+The previous output stays intact even with `--force`.
+
 Forced builds (including publication's build step) reject output that contains
 the site or overlaps its content, themes or Git data. These checks resolve
 existing directory aliases, including ancestors of an output not yet created.

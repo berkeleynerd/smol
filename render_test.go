@@ -414,6 +414,50 @@ func TestBuildSkipsDrafts(t *testing.T) {
 	}
 }
 
+func TestBuildRequiresPublishableContent(t *testing.T) {
+	for _, index := range []string{"index.html", "index.gmi"} {
+		t.Run(index, func(t *testing.T) {
+			var dir string
+			if index == "index.gmi" {
+				dir = geminiSite(t, "")
+			} else {
+				dir = testSite(t)
+				if err := os.RemoveAll(filepath.Join(dir, "content")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sentinel := filepath.Join(dir, "public", "previous")
+			writeText(t, sentinel, "last build")
+			refuse := func(want string) {
+				t.Helper()
+				for _, force := range []bool{false, true} {
+					err := BuildSite(BuildOptions{SiteDir: dir, Force: force})
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("force=%t: want %q, got %v", force, want, err)
+					}
+					if readText(t, sentinel) != "last build" {
+						t.Fatalf("force=%t: changed previous build", force)
+					}
+				}
+			}
+			refuse("no pages or posts found")
+			writeContentSource(t, dir, "page", "index", ".md", []string{"title: Home", "draft: true"}, "Draft.")
+			refuse("all pages and posts are drafts")
+
+			writeContentSource(t, dir, "page", "index", ".md", []string{"title: Home"}, "Published.")
+			if err := BuildSite(BuildOptions{SiteDir: dir, Force: true}); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(readText(t, filepath.Join(dir, "public", index)), "Published.") {
+				t.Fatal("published page missing")
+			}
+			if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+				t.Fatalf("expected previous build to be replaced, got %v", err)
+			}
+		})
+	}
+}
+
 func TestForceBuildFailurePreservesExistingOutput(t *testing.T) {
 	dir := testSite(t)
 	buildSite(t, dir)
