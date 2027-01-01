@@ -303,6 +303,19 @@ if x < y {
 	}
 }
 
+func TestMarkdownGemtextTableColumnWidths(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"| X | YZ |\n| --- | --- |\n| 1 | 23 |",
+			"```\n| X   | YZ  |\n| --- | --- |\n| 1   | 23  |\n```"},
+		{"| Name | ID |\n| --- | --- |\n| Ada | 12345 |",
+			"```\n| Name | ID    |\n| ---- | ----- |\n| Ada  | 12345 |\n```"},
+	} {
+		if got, err := RenderMarkdownGemtext(tc.input); err != nil || got != tc.want {
+			t.Errorf("table = %q, %v, want %q", got, err, tc.want)
+		}
+	}
+}
+
 func TestMarkdownGemtextCollapsesDeepHeadings(t *testing.T) {
 	got, err := RenderMarkdownGemtext("##### Deep Heading")
 	if err != nil {

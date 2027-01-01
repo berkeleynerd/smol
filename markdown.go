@@ -386,9 +386,8 @@ func renderMarkdownGemtextTable(table tableBlock, state *markdownRenderState) ([
 				return nil, err
 			}
 			rendered[rowIndex][cellIndex] = text
-			if len(text) > widths[cellIndex] {
-				widths[cellIndex] = len(text)
-			}
+			// The separator needs at least three dashes in every column.
+			widths[cellIndex] = max(3, widths[cellIndex], len(text))
 			links = append(links, cellLinks...)
 		}
 	}
@@ -398,9 +397,6 @@ func renderMarkdownGemtextTable(table tableBlock, state *markdownRenderState) ([
 		if rowIndex == 0 {
 			separators := make([]string, len(widths))
 			for i, width := range widths {
-				if width < 3 {
-					width = 3
-				}
 				separators[i] = strings.Repeat("-", width)
 			}
 			tableLines = append(tableLines, pipeTableRow(separators, widths))
