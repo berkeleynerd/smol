@@ -214,7 +214,7 @@ func loadContentSource(site SiteConfig, kind, slug, sourcePath, contentDir strin
 	}
 	bodyLine := 1 + bytes.Count(data[:len(data)-len(body)], []byte("\n"))
 	if err := validateContentMeta(meta, kind, slug, bodyFormat, site.OutputMode); err != nil {
-		return Page{}, err
+		return Page{}, fmt.Errorf("%s: %w", sourcePath, err)
 	}
 	if meta.Tags == nil {
 		meta.Tags = []string{}

@@ -52,10 +52,10 @@ func regionHashes(html string) (map[string]string, error) {
 	return hashes, nil
 }
 
-func validateNoReservedRegionMarkers(page Page, html string) error {
+func validateNoReservedRegionMarkers(html string) error {
 	for _, marker := range reservedRegionMarkers() {
 		if strings.Contains(html, marker) {
-			return fmt.Errorf("%s %q rendered body contains reserved region marker %q", page.Kind, page.Slug, marker)
+			return fmt.Errorf("rendered body contains reserved region marker %q", marker)
 		}
 	}
 	return nil

@@ -143,15 +143,18 @@ func BuildSite(opts BuildOptions) error {
 
 	results := []renderResult{}
 	for _, page := range append(append([]Page{}, pages...), posts...) {
-		rendered, imageResources, tocEntries, err := renderPageBody(page, site, siteCfg.Nav)
-		if err != nil {
+		pageError := func(err error) error {
 			return fmt.Errorf("%s %q: %w", page.Kind, page.Slug, err)
 		}
-		if err := validateNoReservedRegionMarkers(page, rendered); err != nil {
-			return err
+		rendered, imageResources, tocEntries, err := renderPageBody(page, site, siteCfg.Nav)
+		if err != nil {
+			return pageError(err)
+		}
+		if err := validateNoReservedRegionMarkers(rendered); err != nil {
+			return pageError(err)
 		}
 		if err := ValidateHTML(rendered); err != nil {
-			return err
+			return pageError(err)
 		}
 		page.ContentHTML = template.HTML(rendered)
 		page.TOC = tocEntries
@@ -174,13 +177,13 @@ func BuildSite(opts BuildOptions) error {
 		}
 		html, err := renderXHTMLPage(themeDir, themeCfg, site, page, cssResources, imageResources, root)
 		if err != nil {
-			return err
+			return pageError(err)
 		}
 		if err := CheckHTML(html); err != nil {
-			return err
+			return pageError(err)
 		}
 		if err := ValidateXHTMLDocument(html); err != nil {
-			return err
+			return pageError(err)
 		}
 		tempPath := outputPathFor(tempDir, page.URL)
 		if err := atomicWriteFile(tempPath, []byte(html), 0o644); err != nil {
@@ -302,7 +305,7 @@ func renderXHTMLPage(themeDir string, themeCfg ThemeConfig, site SiteView, page 
 	}
 	hashes, err := regionHashes(passOneHTML)
 	if err != nil {
-		return "", fmt.Errorf("%s %q region hashing: %w", page.Kind, page.Slug, err)
+		return "", fmt.Errorf("region hashing: %w", err)
 	}
 	comment, err = ManifestComment(site, page, resources, manifestRegionsFromHashes(hashes))
 	if err != nil {
@@ -314,14 +317,14 @@ func renderXHTMLPage(themeDir string, themeCfg ThemeConfig, site SiteView, page 
 		return "", err
 	}
 	if len(cssResources) > 0 && embedsThemeCSS(html, root.Smol.InlineCSS) != includesCSS {
-		return "", fmt.Errorf("%s %q: inline theme CSS changed between manifest passes", page.Kind, page.Slug)
+		return "", fmt.Errorf("inline theme CSS changed between manifest passes")
 	}
 	finalHashes, err := regionHashes(html)
 	if err != nil {
-		return "", fmt.Errorf("%s %q final region hashing: %w", page.Kind, page.Slug, err)
+		return "", fmt.Errorf("final region hashing: %w", err)
 	}
 	if err := compareRegionHashes(hashes, finalHashes); err != nil {
-		return "", fmt.Errorf("%s %q region content changed between manifest passes: %w; ensure manifest output is outside marked regions", page.Kind, page.Slug, err)
+		return "", fmt.Errorf("region content changed between manifest passes: %w; ensure manifest output is outside marked regions", err)
 	}
 	return html, nil
 }
@@ -449,7 +452,7 @@ func rejectPathWithin(parent, child string, refusal error) error {
 func renderPageBody(page Page, site SiteView, nav []NavItem) (string, []ManifestResource, []TOCEntry, error) {
 	body := page.body
 	if body == nil {
-		return "", nil, nil, fmt.Errorf("content body was not loaded for %s %q", page.Kind, page.Slug)
+		return "", nil, nil, fmt.Errorf("content body was not loaded")
 	}
 	if page.BodyFormat == bodyFormatMarkdownXHTML {
 		if err := ValidateMarkdownSource(string(body), page.bodyLine); err != nil {

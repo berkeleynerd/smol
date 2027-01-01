@@ -12,6 +12,40 @@ import (
 	"testing"
 )
 
+func TestBuildIdentifiesFailingPage(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, template, want string
+		fields                     []string
+	}{
+		{name: "body", body: "<form></form>", want: "interactive HTML is not supported"},
+		{name: "region", body: "{{.Smol.GeneratedNavigationOpen}}", want: "rendered body contains reserved region marker"},
+		{name: "document", body: `<p id="repeat">One</p><p id="repeat">Two</p>`, want: "HTML id must be unique"},
+		{name: "template output", template: "<button>Click</button>", want: "interactive HTML is not supported"},
+		{name: "template execution", template: "{{.Page.NoSuchField}}", want: "can't evaluate field NoSuchField"},
+		{name: "front matter", fields: []string{"toc: true"}, want: "toc requires a markdown body"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := testSite(t)
+			for _, slug := range []string{"alpha", "beta"} {
+				writeContentSource(t, dir, "page", slug, ".html", nil, "<p>Valid</p>")
+			}
+			path := writeContentSource(t, dir, "page", "problem", ".html", tc.fields, tc.body)
+			if tc.template != "" {
+				template := filepath.Join(dir, "themes", "default", "templates", "page.html.tmpl")
+				replaceInFile(t, template, "{{.Page.ContentHTML}}", `{{if eq .Page.Slug "problem"}}`+tc.template+`{{end}}{{.Page.ContentHTML}}`)
+			}
+			prefix := `page "problem"`
+			if tc.fields != nil {
+				prefix = path
+			}
+			err := BuildSite(BuildOptions{SiteDir: dir})
+			if err == nil || strings.Count(err.Error(), prefix) != 1 || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("BuildSite error = %v, want %q once and %q", err, prefix, tc.want)
+			}
+		})
+	}
+}
+
 func TestBodyHTMLRendersWithImage(t *testing.T) {
 	dir := testSite(t)
 	postDir := filepath.Join(dir, "content", "posts", "hello-world")
