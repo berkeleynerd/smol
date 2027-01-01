@@ -512,6 +512,9 @@ func parseFrontMatterLines(lines []frontMatterLine, path string) (ContentMeta, e
 		}
 		parser, known := frontMatterParsers[key]
 		if !known {
+			if strings.EqualFold(key, "draft") {
+				return ContentMeta{}, frontMatterError(path, lines[i].no, fmt.Sprintf("unknown key %q (did you mean %q?)", key, "draft"))
+			}
 			next, errLine, err := skipUnknownFrontMatterBlock(lines, i, lines[i].indent, key)
 			if err != nil {
 				return ContentMeta{}, frontMatterError(path, errLine, err.Error())
