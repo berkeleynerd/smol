@@ -128,6 +128,12 @@ func validateXML(document string, full bool) error {
 				}
 				name := attr.Name.Local
 				values[name] = attr.Value
+				if strings.HasPrefix(strings.ToLower(name), "on") {
+					return fmt.Errorf("JavaScript is not supported: found event handler attribute")
+				}
+				if name == "cite" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(attr.Value)), "javascript:") {
+					return fmt.Errorf("JavaScript is not supported in citation URLs")
+				}
 				if name == "style" {
 					if err := ValidateCSS(attr.Value); err != nil {
 						return fmt.Errorf("inline style attribute: %w", err)

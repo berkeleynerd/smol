@@ -11,17 +11,13 @@ import (
 	"github.com/tdewolff/parse/v2/css"
 )
 
-var eventHandlerRE = regexp.MustCompile(`(?i)(^|[^a-zA-Z0-9_-])on[a-zA-Z0-9_-]*\s*=`)
 var externalLinkRE = regexp.MustCompile(`(?is)<link\s+[^>]*rel\s*=\s*['"]?(stylesheet|preload|modulepreload|prefetch|preconnect)\b`)
-var imgTagRE = regexp.MustCompile(`(?is)<img\b[^>]*>`)
-var imgSrcAttrRE = regexp.MustCompile(`(?is)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
-var imgSrcsetAttrRE = regexp.MustCompile(`(?is)\bsrcset\s*=`)
 var checkboxIDRE = regexp.MustCompile(`^cb[0-9]+$`)
 var externalSVGRefRE = regexp.MustCompile(`(?is)<(use|image)\b[^>]*(?:href|xlink:href)\s*=\s*['"]?(https?:|//)`)
 var cssInputNormalization = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n", "\x00", "\ufffd")
 
 func ValidateHTML(html string) error {
-	jsTokens := []string{"<script", "</script", "javascript:"}
+	jsTokens := []string{"<script", "</script"}
 	lower := strings.ToLower(html)
 	for _, token := range jsTokens {
 		if strings.Contains(lower, token) {
@@ -37,14 +33,8 @@ func ValidateHTML(html string) error {
 	if strings.Contains(lower, `<meta http-equiv="refresh"`) {
 		return fmt.Errorf(`automatic navigation is not supported: found <meta http-equiv="refresh"`)
 	}
-	if eventHandlerRE.MatchString(html) {
-		return fmt.Errorf("JavaScript is not supported: found event handler attribute")
-	}
 	if m := externalLinkRE.FindString(html); m != "" {
 		return fmt.Errorf("external resources are not supported: found %s", compactTag(m))
-	}
-	if err := validateEmbeddedImages(html); err != nil {
-		return err
 	}
 	if externalSVGRefRE.MatchString(html) {
 		return fmt.Errorf("external resources are not supported: found external SVG reference")
@@ -54,33 +44,9 @@ func ValidateHTML(html string) error {
 			return fmt.Errorf("external resources are not supported: found %s", token)
 		}
 	}
+	// Check URL, event and image attributes on parsed elements. Prose and
+	// quoted descriptions can contain the same punctuation as markup.
 	return validateXML(html, strings.Contains(lower, "<html"))
-}
-
-func validateEmbeddedImages(html string) error {
-	for _, tag := range imgTagRE.FindAllString(html, -1) {
-		if imgSrcsetAttrRE.MatchString(tag) {
-			return fmt.Errorf("external resources are not supported: found <img srcset>")
-		}
-		src := imageSrc(tag)
-		if src == "" || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(src)), "data:") {
-			return fmt.Errorf("external resources are not supported: found non-embedded <img src>")
-		}
-	}
-	return nil
-}
-
-func imageSrc(tag string) string {
-	match := imgSrcAttrRE.FindStringSubmatch(tag)
-	if match == nil {
-		return ""
-	}
-	for _, value := range match[1:] {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func ValidateCSS(text string) error {

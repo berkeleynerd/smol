@@ -113,6 +113,24 @@ func TestFinalHTMLContainingExternalImageReferencesIsRejected(t *testing.T) {
 	}
 }
 
+func TestStaticProseAndQuotedImageDescriptions(t *testing.T) {
+	const src = `src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="`
+	for _, fragment := range []string{
+		`<p>Read <cite>JavaScript: The Good Parts</cite>.</p>`,
+		`<p>Set <code>OnCalendar=daily</code>.</p>`,
+		`<img alt="File > Export" ` + src + ` />`,
+		`<img ` + src + ` alt="File > Export" />`,
+		`<img alt="JavaScript: OnCalendar=daily" ` + src + ` />`,
+	} {
+		if err := ValidateHTML(fragment); err != nil {
+			t.Errorf("fragment %s: %v", fragment, err)
+		}
+		if err := CheckHTML(xhtmlDocument("", fragment)); err != nil {
+			t.Errorf("document containing %s: %v", fragment, err)
+		}
+	}
+}
+
 func TestFinalHTMLAllowsEmbeddedImageDataURL(t *testing.T) {
 	if err := ValidateHTML(`<img src="data:image/png;base64,AA==" alt="x" />`); err != nil {
 		t.Fatalf("ValidateHTML rejected embedded image: %v", err)

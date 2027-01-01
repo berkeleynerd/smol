@@ -33,6 +33,11 @@ attributes, refresh meta tags, external stylesheet/preload/resource links,
 non-embedded images, external media, iframes, objects, embeds, forms, buttons,
 textareas, and selects.
 
+These URL and attribute rules allow ordinary text such as
+`JavaScript: The Good Parts`, `OnCalendar=daily`, and quoted image
+descriptions such as `alt="File > Export"`. The order of `alt` and `src`
+does not affect the embedded image check.
+
 Both directory and flat routes use one policy: constrained inert SVG and only
 canonical `<input type="checkbox" id="cbN" />` controls are permitted. No
 additional input attributes or form wiring are allowed. Markdown task lists
