@@ -16,7 +16,7 @@ type publishTree struct {
 	files []string
 }
 
-func inspectPublishTree(outDir string) (publishTree, error) {
+func inspectPublishTree(outDir string, inPlace bool) (publishTree, error) {
 	var tree publishTree
 	err := filepath.WalkDir(outDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -33,8 +33,8 @@ func inspectPublishTree(outDir string) (publishTree, error) {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		if strings.ContainsAny(rel, "\x00\r\n") || strings.HasPrefix(strings.Split(rel, "/")[0], ".smol-upload-") {
-			return fmt.Errorf("unsupported in-place output path: %s", rel)
+		if strings.ContainsAny(rel, "\x00\r\n") || (inPlace && strings.HasPrefix(strings.Split(rel, "/")[0], ".smol-upload-")) {
+			return fmt.Errorf("unsupported publication path: %s", rel)
 		}
 		if entry.IsDir() {
 			tree.dirs = append(tree.dirs, rel)
@@ -54,24 +54,24 @@ func makePublishPlan(outDir string, target publishTarget, inspect bool) (publish
 		return publishPlan{}, err
 	}
 	nonce := hex.EncodeToString(random[:])
+	var tree publishTree
+	if inspect {
+		var err error
+		tree, err = inspectPublishTree(outDir, target.Mode == publishModeInPlace)
+		if err != nil {
+			return publishPlan{}, err
+		}
+	}
 	if target.Mode != publishModeInPlace {
 		stage := remotePublishPath(target.Path, "upload", nonce)
 		backup := remotePublishPath(target.Path, "backup", nonce)
 		cleanup := publishCommand{Name: "ssh", Args: sshArgs(target),
 			Stdin: "set -eu\nrm -rf " + posixSingleQuote(stage) + "\n"}
-		return publishPlan{commands: publishCommands(outDir, target, stage, backup),
+		return publishPlan{commands: publishCommands(outDir, target, stage, backup, tree),
 			cleanup: &cleanup, stage: stage}, nil
 	}
-	var tree publishTree
-	var err error
-	if inspect {
-		tree, err = inspectPublishTree(outDir)
-		if err != nil {
-			return publishPlan{}, err
-		}
-		if len(tree.files) == 0 {
-			return publishPlan{}, fmt.Errorf("in-place publishing requires at least one output file")
-		}
+	if inspect && len(tree.files) == 0 {
+		return publishPlan{}, fmt.Errorf("in-place publishing requires at least one output file")
 	}
 	stage := pathpkg.Join(target.Path, ".smol-upload-"+nonce)
 	prepare := inPlaceDestinationChecks(target.Path, tree) +
@@ -86,9 +86,7 @@ func makePublishPlan(outDir string, target publishTarget, inspect bool) (publish
 	for _, dir := range tree.dirs {
 		commit += "chmod u+rwx " + posixSingleQuote(pathpkg.Join(stage, dir)) + "\n"
 	}
-	for _, dir := range tree.dirs {
-		commit += "mkdir -p " + posixSingleQuote(pathpkg.Join(target.Path, dir)) + "\n"
-	}
+	commit += servingPermissions(tree, true)
 	for _, file := range tree.files {
 		commit += "mv -f " + posixSingleQuote(pathpkg.Join(stage, file)) + " " +
 			posixSingleQuote(pathpkg.Join(target.Path, file)) + "\n"
@@ -124,7 +122,7 @@ func inPlaceDestinationChecks(target string, tree publishTree) string {
 func publishPreflightCommand(outDir string, target publishTarget) (publishCommand, error) {
 	var script string
 	if target.Mode == publishModeInPlace {
-		tree, err := inspectPublishTree(outDir)
+		tree, err := inspectPublishTree(outDir, true)
 		if err != nil {
 			return publishCommand{}, err
 		}

@@ -281,7 +281,8 @@ func TestRemoteByteVerificationBeforeActivation(t *testing.T) {
 				t.Fatal(err)
 			}
 			mutate(stage)
-			script := remoteVerifyScript(stage, inventory) + remoteSwapScript(target, stage, backup)
+			tree := publishTree{dirs: inventory.directories, files: []string{path}}
+			script := remoteVerifyScript(stage, inventory) + remoteSwapScript(target, stage, backup, tree)
 			command := exec.Command("sh", "-s")
 			command.Stdin = strings.NewReader(script)
 			out, err := command.CombinedOutput()

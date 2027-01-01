@@ -44,7 +44,7 @@ func snapshotOutput(source string) (string, error) {
 		}
 		target := filepath.Join(dir, rel)
 		if entry.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return os.MkdirAll(target, 0o700)
 		}
 		info, err := entry.Info()
 		if err != nil {
@@ -58,7 +58,7 @@ func snapshotOutput(source string) (string, error) {
 			return err
 		}
 		defer in.Close()
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
 		}

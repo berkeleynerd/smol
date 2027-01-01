@@ -585,6 +585,20 @@ special files, and checks SHA-256 hashes before activating the output, using `sh
 OpenBSD `sha256`, or `shasum`. Extra files or directories fail the check.
 A failed check leaves the live site in place.
 
+Local snapshots use owner-only directories and files. After the upload passes
+verification, both modes use the existing site's Unix permissions and group
+for replacement paths. New directories inherit read and traversal access from
+their parent. New pages grant read access to accounts that can traverse
+the parent, even under `0711`. For example, a `0755` site gets
+`0755` directories and `0644` pages, a `0750` site gets `0750` and `0640`,
+and a `0700` site gets `0700` and `0600`. Existing private files and
+subdirectories retain their restrictions. Published files lose execute bits.
+
+The host needs GNU or BSD `stat`, `chmod` and `chgrp`. The publishing account
+must be able to set the destination group. Replaced paths belong to that
+account. Sites that depend on custom ACLs or different owners need separate
+permission management.
+
 The default `publish.mode` is `"swap"`: the destination directory is replaced,
 which requires write access to its parent. Each publication has a unique staging
 and backup directory. A target-specific `.NAME.smol-lock` directory serializes

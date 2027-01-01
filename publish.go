@@ -382,7 +382,7 @@ func validatePublishOutputDir(outDir string) error {
 	return nil
 }
 
-func publishCommands(outDir string, target publishTarget, stage, backup string) []publishCommand {
+func publishCommands(outDir string, target publishTarget, stage, backup string, tree publishTree) []publishCommand {
 	return []publishCommand{
 		{
 			Name:  "ssh",
@@ -396,7 +396,7 @@ func publishCommands(outDir string, target publishTarget, stage, backup string) 
 		{
 			Name:  "ssh",
 			Args:  sshArgs(target),
-			Stdin: remoteSwapScript(target.Path, stage, backup),
+			Stdin: remoteSwapScript(target.Path, stage, backup, tree),
 		},
 	}
 }
@@ -477,7 +477,7 @@ func remotePrepareScript(targetPath, stagePath string) string {
 	}, "\n")
 }
 
-func remoteSwapScript(targetPath, stagePath, backupPath string) string {
+func remoteSwapScript(targetPath, stagePath, backupPath string, tree publishTree) string {
 	return strings.Join([]string{
 		"set -eu",
 		"target=" + posixSingleQuote(targetPath),
@@ -505,6 +505,7 @@ func remoteSwapScript(targetPath, stagePath, backupPath string) string {
 		"trap 'exit 130' INT",
 		"trap 'exit 143' TERM",
 		`[ ! -e "$backup" ] && [ ! -L "$backup" ] || { echo 'Backup path already exists' >&2; exit 1; }`,
+		servingPermissions(tree, false),
 		`if [ -e "$target" ] || [ -L "$target" ]; then`,
 		"  backed_up=true",
 		`  mv "$target" "$backup"`,
