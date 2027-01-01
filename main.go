@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 const (
@@ -536,7 +538,10 @@ func promptSigningKey(stdin io.Reader, stderr io.Writer, interactive bool) (stri
 
 func readPromptLine(reader *bufio.Reader) (string, error) {
 	line, err := reader.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	if errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("input ended before signing key selection")
+	}
+	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(line), nil
@@ -559,8 +564,7 @@ func formatGPGSecretKey(key gpgSecretKey) string {
 }
 
 func isTerminal(file *os.File) bool {
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(file.Fd()))
 }
 
 func formatFlagParseError(err error, args []string) string {

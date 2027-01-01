@@ -633,6 +633,11 @@ with `--sign`, `smol` builds normal unsigned HTML even when a signer and local
 GPG secret keys are available. The local keyring is inspected only when
 interactive `--sign` is requested.
 
+`--sign` requires a terminal. At the key selection prompt, press Enter on
+a blank line to build unsigned HTML. If input ends before you submit a
+choice, the command stops before writing output. For unattended signing,
+use `--sign-key` with the full signing fingerprint.
+
 Signed builds require:
 
 - A discoverable `attest` or `attested-html` signer.

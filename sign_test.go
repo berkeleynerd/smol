@@ -325,6 +325,45 @@ func TestCLIKeyOverridesConfigSignKey(t *testing.T) {
 	}
 }
 
+func TestSignWithRedirectedInput(t *testing.T) {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	pipe, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	writer.Close()
+	withSecretKeys(t, func() ([]gpgSecretKey, error) {
+		t.Fatal("redirected input should not trigger key discovery")
+		return nil, nil
+	})
+	dir := testSite(t)
+	for _, input := range []*os.File{null, pipe} {
+		var out, stderr strings.Builder
+		code := RunWithIO([]string{"build", "--sign", "--out", "result", dir}, input, &out, &stderr, isTerminal(input))
+		if code != 1 || !strings.Contains(stderr.String(), "interactive signing requires a terminal") {
+			t.Fatalf("%s: exit %d, stderr %q", input.Name(), code, stderr.String())
+		}
+		if _, err := os.Stat(filepath.Join(dir, "result")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected output after refusal: %v", err)
+		}
+	}
+
+	const fpr = "0123456789ABCDEF0123456789ABCDEF01234567"
+	fake := fakeSigner(t, t.TempDir(), "fake-attest", 0)
+	var out, stderr strings.Builder
+	if code := RunWithIO([]string{"build", "--sign-key", fpr, "--attest", fake, dir}, null, &out, &stderr, isTerminal(null)); code != 0 {
+		t.Fatalf("--sign-key: exit %d, stderr %q", code, stderr.String())
+	}
+	if !strings.Contains(readText(t, filepath.Join(dir, "public", "index.html")), "FAKE-SIGNED key="+fpr) {
+		t.Fatal("explicit fingerprint did not reach signer")
+	}
+}
+
 func TestBuildCommandInteractiveSignErrors(t *testing.T) {
 	tests := map[string]struct {
 		keys        func() ([]gpgSecretKey, error)
@@ -352,6 +391,21 @@ func TestBuildCommandInteractiveSignErrors(t *testing.T) {
 			},
 			interactive: true,
 			want:        "no GPG secret keys found",
+		},
+		"end of input": {
+			keys: func() ([]gpgSecretKey, error) {
+				return []gpgSecretKey{{Fingerprint: "FPR1"}, {Fingerprint: "FPR2"}}, nil
+			},
+			interactive: true,
+			want:        "input ended before signing key selection",
+		},
+		"unterminated selection": {
+			keys: func() ([]gpgSecretKey, error) {
+				return []gpgSecretKey{{Fingerprint: "FPR1"}, {Fingerprint: "FPR2"}}, nil
+			},
+			stdin:       "2",
+			interactive: true,
+			want:        "input ended before signing key selection",
 		},
 		"invalid selection": {
 			keys: func() ([]gpgSecretKey, error) {
@@ -384,9 +438,12 @@ func TestBuildCommandInteractiveSignErrors(t *testing.T) {
 			fake := fakeSigner(t, t.TempDir(), "fake-attest", 0)
 			withSecretKeys(t, tc.keys)
 			var out, stderr strings.Builder
-			err := commandBuildWithIO([]string{"--sign", "--attest", fake, dir}, strings.NewReader(tc.stdin), &out, &stderr, tc.interactive)
+			err := commandBuildWithIO([]string{"--sign", "--out", "result", "--attest", fake, dir}, strings.NewReader(tc.stdin), &out, &stderr, tc.interactive)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("commandBuildWithIO error = %v, want %q", err, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "result")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected output after refusal: %v", err)
 			}
 		})
 	}
