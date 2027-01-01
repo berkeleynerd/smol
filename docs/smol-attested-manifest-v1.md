@@ -107,6 +107,10 @@ Supported current resource kinds are:
 - `css`, embedded as `inline-style`;
 - `image`, embedded as `data-url`.
 
+Each page lists the theme CSS files only when its template embeds the
+complete `{{.Smol.InlineCSS}}` bundle in a `style` element. Conditional
+templates can therefore produce different resource lists on different pages.
+
 `sha256` is the lowercase 64-character hexadecimal SHA-256 digest of the
 embedded resource bytes.
 

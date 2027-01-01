@@ -12,8 +12,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/net/html"
 )
 
 type BuildOptions struct {
@@ -152,8 +155,6 @@ func BuildSite(opts BuildOptions) error {
 		}
 		page.ContentHTML = template.HTML(rendered)
 		page.TOC = tocEntries
-		resources := append([]ManifestResource{}, cssResources...)
-		resources = append(resources, imageResources...)
 		root := TemplateRoot{
 			Site:    site,
 			Page:    page,
@@ -171,8 +172,7 @@ func BuildSite(opts BuildOptions) error {
 				GeneratedNavigationClose: template.HTML(generatedNavigationClose),
 			},
 		}
-		var html string
-		html, err = renderXHTMLPage(themeDir, themeCfg, site, page, resources, root)
+		html, err := renderXHTMLPage(themeDir, themeCfg, site, page, cssResources, imageResources, root)
 		if err != nil {
 			return err
 		}
@@ -268,7 +268,25 @@ func writeGzipSibling(path string) error {
 	return atomicWriteFile(path+".gz", buf.Bytes(), 0o644)
 }
 
-func renderXHTMLPage(themeDir string, themeCfg ThemeConfig, site SiteView, page Page, resources []ManifestResource, root TemplateRoot) (string, error) {
+// Match the exact bundle inside a rendered style element, including the
+// CDATA wrapper. Template conditionals can omit it on individual pages.
+func embedsThemeCSS(document string, bundle template.CSS) bool {
+	tokens := html.NewTokenizer(strings.NewReader(document))
+	for {
+		switch tokens.Next() {
+		case html.ErrorToken:
+			return false
+		case html.StartTagToken:
+			name, _ := tokens.TagName()
+			if string(name) == "style" && tokens.Next() == html.TextToken && bytes.Contains(tokens.Raw(), []byte(bundle)) {
+				return true
+			}
+		}
+	}
+}
+
+func renderXHTMLPage(themeDir string, themeCfg ThemeConfig, site SiteView, page Page, cssResources, imageResources []ManifestResource, root TemplateRoot) (string, error) {
+	resources := slices.Concat(cssResources, imageResources)
 	comment, err := ManifestComment(site, page, resources, nil)
 	if err != nil {
 		return "", err
@@ -277,6 +295,10 @@ func renderXHTMLPage(themeDir string, themeCfg ThemeConfig, site SiteView, page 
 	passOneHTML, err := renderFullPage(themeDir, themeCfg, page.Kind, page.Slug, root)
 	if err != nil {
 		return "", err
+	}
+	includesCSS := len(cssResources) > 0 && embedsThemeCSS(passOneHTML, root.Smol.InlineCSS)
+	if !includesCSS {
+		resources = imageResources
 	}
 	hashes, err := regionHashes(passOneHTML)
 	if err != nil {
@@ -290,6 +312,9 @@ func renderXHTMLPage(themeDir string, themeCfg ThemeConfig, site SiteView, page 
 	html, err := renderFullPage(themeDir, themeCfg, page.Kind, page.Slug, root)
 	if err != nil {
 		return "", err
+	}
+	if len(cssResources) > 0 && embedsThemeCSS(html, root.Smol.InlineCSS) != includesCSS {
+		return "", fmt.Errorf("%s %q: inline theme CSS changed between manifest passes", page.Kind, page.Slug)
 	}
 	finalHashes, err := regionHashes(html)
 	if err != nil {
