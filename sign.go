@@ -225,8 +225,9 @@ func SignHTML(attestTool, key, input, output string) error {
 }
 
 type gpgSecretKey struct {
-	Fingerprint string
-	UID         string
+	Fingerprint        string
+	PrimaryFingerprint string
+	UID                string
 }
 
 var listSecretKeys = listGPGSecretKeys
@@ -236,7 +237,7 @@ func listGPGSecretKeys() ([]gpgSecretKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gpg not found on PATH")
 	}
-	cmd := exec.Command(gpg, "--list-secret-keys", "--with-colons")
+	cmd := exec.Command(gpg, "--batch", "--with-colons", "--with-subkey-fingerprint", "--list-secret-keys")
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -255,36 +256,49 @@ func listGPGSecretKeys() ([]gpgSecretKey, error) {
 }
 
 func parseGPGSecretKeys(output string) []gpgSecretKey {
-	keys := []gpgSecretKey{}
-	wantPrimaryFingerprint := false
-	current := -1
+	var keys []gpgSecretKey
+	var record []string
+	var primary, uid string
+	primaryIndex := -1
 	for _, line := range strings.Split(output, "\n") {
-		if line == "" {
-			continue
-		}
 		fields := strings.Split(line, ":")
-		if len(fields) == 0 {
-			continue
-		}
 		switch fields[0] {
-		case "sec":
-			wantPrimaryFingerprint = true
-			current = -1
+		case "sec", "pub":
+			primary, uid, primaryIndex = "", "", -1
+			record = fields
+		case "ssb", "sub":
+			record = fields
 		case "fpr":
-			if !wantPrimaryFingerprint || len(fields) <= 9 || fields[9] == "" {
+			key := record
+			record = nil
+			if len(key) < 12 || (key[0] != "sec" && key[0] != "ssb") ||
+				len(fields) < 10 || !fullFingerprintRE.MatchString(fields[9]) {
 				continue
 			}
-			fingerprint := fields[9]
-			keys = append(keys, gpgSecretKey{Fingerprint: fingerprint})
-			current = len(keys) - 1
-			wantPrimaryFingerprint = false
-		case "uid":
-			if current >= 0 && keys[current].UID == "" && len(fields) > 9 {
-				keys[current].UID = fields[9]
+			// GnuPG DETAILS fields 2 and 12 mark invalid, disabled,
+			// revoked and expired keys. An unusable primary excludes its subkeys.
+			if strings.ContainsAny(key[1], "idre") || strings.Contains(key[11], "D") {
+				continue
 			}
-		case "ssb", "sub", "pub":
-			wantPrimaryFingerprint = false
-			current = -1
+			if key[0] == "sec" {
+				primary = fields[9]
+			}
+			// Lowercase s belongs to this key. Uppercase S includes subkeys.
+			// A missing primary secret (#) can still have a usable subkey.
+			if primary == "" || !strings.Contains(key[11], "s") || len(key) < 15 || key[14] == "" || key[14] == "#" {
+				continue
+			}
+			if key[0] == "sec" {
+				primaryIndex = len(keys)
+			}
+			keys = append(keys, gpgSecretKey{Fingerprint: fields[9], PrimaryFingerprint: primary, UID: uid})
+		case "uid":
+			if uid == "" && len(fields) > 9 {
+				uid = fields[9]
+				if primaryIndex >= 0 {
+					keys[primaryIndex].UID = uid
+				}
+			}
 		}
 	}
 	return keys

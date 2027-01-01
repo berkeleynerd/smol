@@ -433,7 +433,7 @@ func TestPublishDryRunSignAvailabilityErrors(t *testing.T) {
 			keys: func() ([]gpgSecretKey, error) {
 				return nil, nil
 			},
-			want: "no GPG secret keys found",
+			want: "no usable GPG signing keys found",
 		},
 		"missing gpg": {
 			interactive: true,
@@ -473,7 +473,7 @@ func TestPublishCommandInteractiveSignAccepts(t *testing.T) {
 	if err := commandPublishWithIO([]string{"--sign", dir}, strings.NewReader(""), &out, &stderr, true); err != nil {
 		t.Fatalf("commandPublishWithIO: %v", err)
 	}
-	if got.SignKey != "FPR" || !got.SignKeySource {
+	if got.SignKey != "FPR!" || !got.SignKeySource {
 		t.Fatalf("publish options SignKey=%q SignKeySource=%v, want selected key", got.SignKey, got.SignKeySource)
 	}
 	if !strings.Contains(stderr.String(), "Signing with FPR Curator <curator@example.org>") || strings.Contains(stderr.String(), "[y/N]") {

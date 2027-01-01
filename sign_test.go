@@ -243,7 +243,7 @@ func TestBuildCommandInteractiveSignSingleKeyAccepts(t *testing.T) {
 		t.Fatalf("commandBuildWithIO interactive sign: %v", err)
 	}
 	html := readText(t, filepath.Join(dir, "public", "index.html"))
-	if !strings.Contains(html, "FAKE-SIGNED key=AUTO-FPR") {
+	if !strings.Contains(html, "FAKE-SIGNED key=AUTO-FPR!") {
 		t.Fatalf("signed output did not use selected key: %s", html)
 	}
 	if !strings.Contains(stderr.String(), "Signing with AUTO-FPR Curator <curator@example.org>") || strings.Contains(stderr.String(), "[y/N]") {
@@ -284,7 +284,7 @@ func TestBuildCommandInteractiveSignMultipleKeysSelectsNumber(t *testing.T) {
 		t.Fatalf("commandBuildWithIO interactive multi-key sign: %v", err)
 	}
 	html := readText(t, filepath.Join(dir, "public", "index.html"))
-	if !strings.Contains(html, "FAKE-SIGNED key=FPR2") {
+	if !strings.Contains(html, "FAKE-SIGNED key=FPR2!") {
 		t.Fatalf("signed output did not use selected key: %s", html)
 	}
 	if !strings.Contains(stderr.String(), "1) FPR1") || !strings.Contains(stderr.String(), "2) FPR2") {
@@ -390,7 +390,7 @@ func TestBuildCommandInteractiveSignErrors(t *testing.T) {
 				return nil, nil
 			},
 			interactive: true,
-			want:        "no GPG secret keys found",
+			want:        "no usable GPG signing keys found",
 		},
 		"end of input": {
 			keys: func() ([]gpgSecretKey, error) {
@@ -470,6 +470,33 @@ func TestParseGPGSecretKeys(t *testing.T) {
 	}
 	if keys[1].Fingerprint != "2222222222222222222222222222222222222222" || keys[1].UID != "Second <second@example.org>" {
 		t.Fatalf("second key = %#v", keys[1])
+	}
+}
+
+func TestSigningChoicesSkipUnusableKeys(t *testing.T) {
+	const primary = "1111111111111111111111111111111111111111"
+	const subkey = "2222222222222222222222222222222222222222"
+	// The primary has only certification capability. Its uppercase S
+	// describes the whole key, including the signing subkey.
+	listing := "sec:u::::::::::cSC:::#:\nfpr:::::::::" + primary + ":\nuid:u::::::::Curator:\n"
+	sub := "ssb:u::::::::::s:::+:\nfpr:::::::::" + subkey + ":\n"
+	keys := parseGPGSecretKeys(listing + sub)
+	if len(keys) != 1 || keys[0].Fingerprint != subkey || keys[0].PrimaryFingerprint != primary || keys[0].UID != "Curator" {
+		t.Fatalf("want only the available signing subkey, got %#v", keys)
+	}
+	for name, input := range map[string]string{
+		"orphan":           sub,
+		"revoked primary":  strings.Replace(listing, "sec:u", "sec:r", 1) + sub,
+		"disabled primary": strings.Replace(listing, "cSC", "cSCD", 1) + sub,
+		"expired":          listing + strings.Replace(sub, "ssb:u", "ssb:e", 1),
+		"invalid":          listing + strings.Replace(sub, "ssb:u", "ssb:i", 1),
+		"missing secret":   listing + strings.Replace(sub, "+", "#", 1),
+		"encryption only":  listing + strings.Replace(sub, ":s:", ":e:", 1),
+		"short key ID":     listing + strings.Replace(sub, subkey, "12345678", 1),
+	} {
+		if got := parseGPGSecretKeys(input); len(got) != 0 {
+			t.Errorf("%s: offered %#v", name, got)
+		}
 	}
 }
 

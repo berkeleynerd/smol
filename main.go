@@ -417,7 +417,7 @@ func probeInteractiveSigning(interactive bool) error {
 		return err
 	}
 	if len(keys) == 0 {
-		return fmt.Errorf("no GPG secret keys found")
+		return fmt.Errorf("no usable GPG signing keys found")
 	}
 	return nil
 }
@@ -510,11 +510,15 @@ func promptSigningKey(stdin io.Reader, stderr io.Writer, interactive bool) (stri
 		return "", err
 	}
 	if len(keys) == 0 {
-		return "", fmt.Errorf("no GPG secret keys found")
+		return "", fmt.Errorf("no usable GPG signing keys found")
+	}
+	selectKey := func(key gpgSecretKey) string {
+		fmt.Fprintf(stderr, "Signing with %s\n", formatGPGSecretKey(key))
+		// Force this exact signer, even if GPG would prefer another subkey.
+		return key.Fingerprint + "!"
 	}
 	if len(keys) == 1 {
-		fmt.Fprintf(stderr, "Signing with %s\n", formatGPGSecretKey(keys[0]))
-		return keys[0].Fingerprint, nil
+		return selectKey(keys[0]), nil
 	}
 	reader := bufio.NewReader(stdin)
 	fmt.Fprintln(stderr, "Select a signing key:")
@@ -533,7 +537,7 @@ func promptSigningKey(stdin io.Reader, stderr io.Writer, interactive bool) (stri
 	if err != nil || strconv.Itoa(index) != answer || index < 1 || index > len(keys) {
 		return "", fmt.Errorf("invalid signing key selection: %q", answer)
 	}
-	return keys[index-1].Fingerprint, nil
+	return selectKey(keys[index-1]), nil
 }
 
 func readPromptLine(reader *bufio.Reader) (string, error) {
@@ -557,10 +561,14 @@ func isDeclineAnswer(answer string) bool {
 }
 
 func formatGPGSecretKey(key gpgSecretKey) string {
-	if key.UID == "" {
-		return key.Fingerprint
+	label := key.Fingerprint
+	if key.PrimaryFingerprint != "" && key.PrimaryFingerprint != key.Fingerprint {
+		label += " (subkey of primary " + key.PrimaryFingerprint + ")"
 	}
-	return key.Fingerprint + " " + key.UID
+	if key.UID != "" {
+		label += " " + key.UID
+	}
+	return label
 }
 
 func isTerminal(file *os.File) bool {

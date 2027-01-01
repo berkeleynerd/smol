@@ -638,6 +638,13 @@ a blank line to build unsigned HTML. If input ends before you submit a
 choice, the command stops before writing output. For unattended signing,
 use `--sign-key` with the full signing fingerprint.
 
+The `Signing with` line shows the full fingerprint of the selected signing
+key. For a signing subkey, its primary fingerprint appears separately in
+parentheses. Confirm the signing fingerprint independently before trusting
+it in a reader. To pin the same signer for an unattended build, append
+`!` to its fingerprint in `sign_key` or pass `--sign-key 'FINGERPRINT!'`.
+Use just the fingerprint for verification.
+
 Signed builds require:
 
 - A discoverable `attest` or `attested-html` signer.
