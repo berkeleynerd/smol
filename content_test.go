@@ -245,6 +245,18 @@ func TestParseContentFrontMatterErrors(t *testing.T) {
 			input: "---\ntitle: One\ntitle: Two\n---\nBody.\n",
 			want:  "duplicate key",
 		},
+		"capitalized draft": {
+			input: "---\ntitle: One\nDraft: true\n---\nBody.\n",
+			want:  `capitalized draft:3: invalid front matter: use "draft" instead of "Draft"`,
+		},
+		"quoted draft variant": {
+			input: "---\r\n'DrAfT': false\r\n---\r\nBody.\r\n",
+			want:  `quoted draft variant:2: invalid front matter: use "draft" instead of "DrAfT"`,
+		},
+		"nested draft variant": {
+			input: "---\nmetadata:\n  DRAFT: true\n---\nBody.\n",
+			want:  `nested draft variant:3: invalid front matter: use "draft" instead of "DRAFT"`,
+		},
 		"malformed bool": {
 			input: "---\ndraft: yes\n---\nBody.\n",
 			want:  `draft: expected true or false, got "yes"`,

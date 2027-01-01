@@ -512,6 +512,9 @@ func parseFrontMatterLines(lines []frontMatterLine, path string) (ContentMeta, e
 		}
 		parser, known := frontMatterParsers[key]
 		if !known {
+			if err := checkDraftKeyCase(key); err != nil {
+				return ContentMeta{}, frontMatterError(path, lines[i].no, err.Error())
+			}
 			next, errLine, err := skipUnknownFrontMatterBlock(lines, i, lines[i].indent, key)
 			if err != nil {
 				return ContentMeta{}, frontMatterError(path, errLine, err.Error())
@@ -540,6 +543,14 @@ func knownFrontMatterKey(key string) bool {
 	return ok
 }
 
+// Ignoring a misspelled draft flag could publish unfinished content.
+func checkDraftKeyCase(key string) error {
+	if key != "draft" && strings.EqualFold(key, "draft") {
+		return fmt.Errorf(`use "draft" instead of %q and start the key at column 0`, key)
+	}
+	return nil
+}
+
 func skipUnknownFrontMatterBlock(lines []frontMatterLine, index, parentIndent int, parentKey string) (int, int, error) {
 	i := index + 1
 	for {
@@ -548,8 +559,13 @@ func skipUnknownFrontMatterBlock(lines []frontMatterLine, index, parentIndent in
 			break
 		}
 		key, _, keyOK, err := splitFrontMatterKeyValue(trimmed)
-		if err == nil && keyOK && knownFrontMatterKey(key) {
-			return index, lines[childIndex].no, fmt.Errorf("recognized key %q found nested under unknown key %q; move it to column 0 or remove the tool-specific block", key, parentKey)
+		if err == nil && keyOK {
+			if caseErr := checkDraftKeyCase(key); caseErr != nil {
+				return index, lines[childIndex].no, caseErr
+			}
+			if knownFrontMatterKey(key) {
+				return index, lines[childIndex].no, fmt.Errorf("recognized key %q found nested under unknown key %q; move it to column 0 or remove the tool-specific block", key, parentKey)
+			}
 		}
 		i = childIndex + 1
 	}

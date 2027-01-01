@@ -405,6 +405,42 @@ func TestRepeatedUnsignedBuildsAreByteIdentical(t *testing.T) {
 	}
 }
 
+func TestDraftFieldCaseBeforePublication(t *testing.T) {
+	dir := testSite(t)
+	index := filepath.Join(dir, "public", "index.html")
+	writeText(t, index, "last build")
+	output := filepath.Join(dir, "public", "work", "index.html")
+	write := func(field string) string {
+		return writeContentSource(t, dir, "page", "work", ".md",
+			[]string{"title: Work", "DraftNotes: external metadata", field}, "New text.")
+	}
+	path := write("Draft: true")
+	opts := BuildOptions{SiteDir: dir, Force: true, Unsigned: true}
+	if err := BuildSite(opts); err == nil || !strings.Contains(err.Error(), path+`:4: invalid front matter: use "draft"`) {
+		t.Fatalf("expected a draft spelling diagnostic, got %v", err)
+	}
+	if readText(t, index) != "last build" {
+		t.Fatal("failed build replaced the last page")
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatalf("unexpected output after refusal: %v", err)
+	}
+	write("draft: TRUE")
+	if err := BuildSite(opts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatalf("draft was published or stat failed: %v", err)
+	}
+	write("draft: false")
+	if err := BuildSite(opts); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(readText(t, output), "New text.") {
+		t.Fatal("explicitly published page missing")
+	}
+}
+
 func TestBuildSkipsDrafts(t *testing.T) {
 	dir := testSite(t)
 	writePost(t, dir, "draft-post", "Draft Post", "2026-06-01T00:00:00Z", true)

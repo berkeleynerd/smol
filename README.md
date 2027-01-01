@@ -224,6 +224,7 @@ grammar is:
 | Line endings | LF and CRLF are accepted. CR-only front matter is rejected. |
 | Quoted keys | Surrounding matched `'...'` or `"..."` is stripped before key recognition; keys may not contain whitespace. |
 | Unknown top-level keys | Ignored, including inline values, indented child blocks, key-indent list items, and nested maps. |
+| Draft flag | Spell the key `draft` at column 0. A case variant such as `Draft` stops the build. Use `draft: true` to omit a page or post and `draft: false` to include it. |
 | Recognized nested under unknown | Top-level smol keys nested under unknown metadata are rejected so safety fields such as `draft` are not silently ignored. |
 | Scalars | Bare strings, double-quoted JSON strings, and single-quoted strings. |
 | Bare scalars starting with `'` | Parsed as single-quoted and must close; use double quotes or doubled apostrophes for leading apostrophe text. |
