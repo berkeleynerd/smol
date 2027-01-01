@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -191,6 +193,9 @@ func NewContent(siteDir, kind, slug, title string) error {
 	if !slugRE.MatchString(slug) {
 		return fmt.Errorf("invalid slug: %s", slug)
 	}
+	if !utf8.ValidString(title) {
+		return fmt.Errorf("title must be valid UTF-8")
+	}
 	base := "pages"
 	if kind == "post" {
 		base = "posts"
@@ -230,8 +235,8 @@ func contentSource(fields []string, body string) string {
 }
 
 func quoteFrontMatterString(value string) string {
-	quoted := fmt.Sprintf("%q", value)
-	return quoted
+	quoted, _ := json.Marshal(value) // A string is always JSON-encodable.
+	return string(quoted)
 }
 
 func siteConfigJSON() string {

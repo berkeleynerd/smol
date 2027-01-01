@@ -1,6 +1,7 @@
 package main
 
 import (
+	"html"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +130,27 @@ func TestNewPageCreatesExpectedMetadataAndBody(t *testing.T) {
 	}
 	if body != "Write your page here.\n" {
 		t.Fatalf("body = %q", body)
+	}
+}
+
+func TestNewPageTitleRoundTripsThroughBuild(t *testing.T) {
+	const scotland = "\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F"
+	const title = scotland + ` Café 東京 ☀ "quoted" a\b`
+	dir := testSite(t)
+	if err := NewContent(dir, "page", "notes", "bad\xff"); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("invalid title returned %v", err)
+	}
+	if err := NewContent(dir, "page", "notes", title); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := readContentSource(t, filepath.Join(dir, "content", "pages", "notes.md"))
+	if meta.Title != title {
+		t.Fatalf("parsed title = %q, want %q", meta.Title, title)
+	}
+	buildSite(t, dir)
+	page := readText(t, filepath.Join(dir, "public", "notes", "index.html"))
+	if got := html.UnescapeString(between(page, "<h1>", "</h1>")); got != title {
+		t.Fatalf("rendered title = %q, want %q", got, title)
 	}
 }
 
