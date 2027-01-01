@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,6 +298,22 @@ func TestClassicXHTMLStarterBuildsFlatPages(t *testing.T) {
 	}
 	if strings.Contains(html, `src="assets/sample.png"`) || strings.Contains(html, `src="http://`) || strings.Contains(html, `src="https://`) || strings.Contains(html, `src="//`) {
 		t.Fatalf("sample output contains external or unembedded image reference:\n%s", html)
+	}
+	file, err := os.ReadFile(filepath.Join(dir, "content", "pages", "sample", "assets", "sample.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded, err := base64.StdEncoding.DecodeString(between(html, `src="data:image/png;base64,`, `"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"sample.png": file, "embedded image": embedded} {
+		if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if !bytes.Equal(file, embedded) {
+		t.Error("embedded image differs from sample.png")
 	}
 }
 
