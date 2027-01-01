@@ -473,7 +473,7 @@ func renderAnnotatedInline(text string, state *markdownRenderState, opts inlineO
 				continue
 			}
 		}
-		if strings.HasPrefix(text[i:], "![") {
+		if startsMarkdownImage(text[i:]) {
 			if ctx.note || ctx.sup || ctx.link || ctx.role != "" {
 				return "", annotationError(text, i, "images are not permitted in notes, superscript, source roles or link text")
 			}

@@ -19,6 +19,48 @@ func TestMarkdownXHTMLEscapesTextAndRendersFootnotes(t *testing.T) {
 	}
 }
 
+func TestFootnoteAfterExclamation(t *testing.T) {
+	for name, render := range map[string]func(string) (string, error){
+		"XHTML":     RenderMarkdownXHTML,
+		"annotated": RenderAnnotatedMarkdownXHTML,
+		"Gemtext":   RenderMarkdownGemtext,
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, sentence := range []string{"Wait![^12]", `Wait\![^12]`} {
+				got, err := render(sentence + "\n\n[^12]: Pause.")
+				want := `Wait!<span><input type="checkbox" id="cb12"`
+				if name == "Gemtext" {
+					want = "Wait! (Pause.)"
+				}
+				if err != nil || !strings.Contains(got, want) || !strings.Contains(got, "Pause.") {
+					t.Fatalf("%q: got %q, %v", sentence, got, err)
+				}
+			}
+			if _, err := render("Wait![^12]"); err == nil || !strings.Contains(err.Error(), "missing footnote definition: 12") {
+				t.Fatalf("missing definition error = %v", err)
+			}
+		})
+	}
+}
+
+func TestImageWithFootnoteLikeAlt(t *testing.T) {
+	for _, render := range []func(string, MarkdownImageResolver, bool) (string, []TOCEntry, error){
+		RenderMarkdownXHTMLDocument, RenderAnnotatedMarkdownXHTMLDocument,
+	} {
+		for _, alt := range []string{"Photo", "^12"} {
+			got, _, err := render("!["+alt+"](photo.png)", func(path, label, title string) (string, error) {
+				if path != "photo.png" || label != alt {
+					t.Fatalf("image path = %q, alt = %q", path, label)
+				}
+				return "<img />", nil
+			}, false)
+			if err != nil || !strings.Contains(got, "<img />") {
+				t.Fatalf("image alt %q: got %q, %v", alt, got, err)
+			}
+		}
+	}
+}
+
 func TestMarkdownXHTMLRejectsRawBlockHTML(t *testing.T) {
 	tests := map[string]string{
 		"paragraph block": "<p>Text.</p>",

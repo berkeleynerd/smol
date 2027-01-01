@@ -504,7 +504,7 @@ func renderMarkdownGemtextInline(text string, state *markdownRenderState) (strin
 			i += end + 2
 			continue
 		}
-		if strings.HasPrefix(text[i:], "![") {
+		if startsMarkdownImage(text[i:]) {
 			return "", nil, fmt.Errorf("markdown images are not supported for flat-gemini-v1")
 		}
 		if text[i] == '[' && !strings.HasPrefix(text[i:], "[^") {
@@ -1352,7 +1352,7 @@ func renderInlineWithOptions(text string, state *markdownRenderState, opts inlin
 			i += end + 2
 			continue
 		}
-		if opts.images && strings.HasPrefix(text[i:], "![") {
+		if opts.images && startsMarkdownImage(text[i:]) {
 			rendered, next, err := renderInlineImage(text, i, state)
 			if err != nil {
 				return "", err
@@ -1485,6 +1485,17 @@ func renderDelimitedInline(text string, start int, delimiter, tag string, state 
 		return "", start, false, err
 	}
 	return "<" + tag + ">" + inner + "</" + tag + ">", innerEnd + len(delimiter), true, nil
+}
+
+func startsMarkdownImage(text string) bool {
+	if !strings.HasPrefix(text, "![") {
+		return false
+	}
+	// In "Wait![^1]" the exclamation mark is punctuation. An immediate
+	// destination still makes "![^1](photo.png)" an image with alt text ^1.
+	after := text[1:]
+	ref := footnoteRefRE.FindString(after)
+	return ref == "" || strings.HasPrefix(after[len(ref):], "(")
 }
 
 func renderInlineImage(text string, start int, state *markdownRenderState) (string, int, error) {
