@@ -176,24 +176,28 @@ func TestFlatMarkdownImageRequiresBundle(t *testing.T) {
 	}
 }
 
-func TestImagePathWithDotDotIsRejected(t *testing.T) {
-	page := Page{Kind: "post", Slug: "x", contentDir: t.TempDir()}
-	if _, _, err := embedImage(page, "../x.png", "Alt"); err == nil {
-		t.Fatalf("embedImage accepted path with ..")
+func TestEmbedImageValidation(t *testing.T) {
+	root := t.TempDir()
+	page := Page{Kind: "post", Slug: "x", contentDir: filepath.Join(root, "x")}
+	asset := filepath.Join(page.contentDir, "assets", "x.png")
+	writeText(t, asset, classicSamplePNG())
+	writeText(t, filepath.Join(root, "x.png"), classicSamplePNG())
+	writeText(t, filepath.Join(page.contentDir, "assets", "hero.svg"), "<svg></svg>")
+	tag, _, err := embedImage(page, "assets/x.png", "Alt")
+	if err != nil || !strings.Contains(string(tag), `alt="Alt"`) {
+		t.Fatalf("valid image: tag = %q, error = %v", tag, err)
 	}
-}
-
-func TestImageAbsolutePathIsRejected(t *testing.T) {
-	page := Page{Kind: "post", Slug: "x", contentDir: t.TempDir()}
-	if _, _, err := embedImage(page, filepath.Join(string(os.PathSeparator), "tmp", "x.png"), "Alt"); err == nil {
-		t.Fatalf("embedImage accepted absolute path")
-	}
-}
-
-func TestImageAltTextIsRequired(t *testing.T) {
-	page := Page{Kind: "post", Slug: "x", contentDir: t.TempDir()}
-	if _, _, err := embedImage(page, "assets/x.png", ""); err == nil {
-		t.Fatalf("embedImage accepted empty alt text")
+	for _, tc := range []struct{ name, path, alt, want string }{
+		{"missing alt", "assets/x.png", "", "image alt text is required"},
+		{"parent", "../x.png", "Alt", "image path escapes content directory: ../x.png"},
+		{"absolute", asset, "Alt", "image path escapes content directory: " + asset},
+		{"extension", "assets/hero.svg", "Alt", "unsupported image extension: svg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := embedImage(page, tc.path, tc.alt); err == nil || err.Error() != tc.want {
+				t.Fatalf("embedImage error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -202,15 +206,6 @@ func TestRenderPageBodyFailsClosedWhenBodyIsMissing(t *testing.T) {
 	_, _, _, err := renderPageBody(page, SiteView{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "content body was not loaded") {
 		t.Fatalf("renderPageBody error = %v, want body-not-loaded error", err)
-	}
-}
-
-func TestUnsupportedImageExtensionIsRejected(t *testing.T) {
-	dir := t.TempDir()
-	writeText(t, filepath.Join(dir, "assets", "hero.svg"), "<svg></svg>")
-	page := Page{Kind: "post", Slug: "x", contentDir: dir}
-	if _, _, err := embedImage(page, "assets/hero.svg", "Alt"); err == nil {
-		t.Fatalf("embedImage accepted unsupported SVG")
 	}
 }
 
@@ -227,8 +222,8 @@ func TestBuildRejectsCSSImport(t *testing.T) {
 	dir := testSite(t)
 	writeText(t, filepath.Join(dir, "themes", "default", "assets", "style.css"), "@import 'x.css';")
 	err := BuildSite(BuildOptions{SiteDir: dir})
-	if err == nil {
-		t.Fatalf("BuildSite accepted CSS @import")
+	if err == nil || !strings.Contains(err.Error(), "found @import") {
+		t.Fatalf("BuildSite error = %v, want CSS @import refusal", err)
 	}
 }
 
@@ -236,16 +231,16 @@ func TestBuildRejectsCSSURL(t *testing.T) {
 	dir := testSite(t)
 	writeText(t, filepath.Join(dir, "themes", "default", "assets", "style.css"), "body { background: url(x.png); }")
 	err := BuildSite(BuildOptions{SiteDir: dir})
-	if err == nil {
-		t.Fatalf("BuildSite accepted CSS url(")
+	if err == nil || !strings.Contains(err.Error(), "resource-loading function url(") {
+		t.Fatalf("BuildSite error = %v, want CSS url() refusal", err)
 	}
 }
 
 func TestBuildRejectsScriptInBody(t *testing.T) {
 	dir := testSite(t)
 	writeContentSource(t, dir, "page", "index", ".html", []string{"title: Home"}, "<script>alert(1)</script>")
-	if err := BuildSite(BuildOptions{SiteDir: dir}); err == nil {
-		t.Fatalf("BuildSite accepted script body")
+	if err := BuildSite(BuildOptions{SiteDir: dir}); err == nil || !strings.Contains(err.Error(), "JavaScript is not supported: found <script") {
+		t.Fatalf("BuildSite error = %v, want script refusal", err)
 	}
 }
 
@@ -586,25 +581,20 @@ func TestForceRejectsSourceOutputDir(t *testing.T) {
 }
 
 func TestBuildRejectsThemePathEscapes(t *testing.T) {
-	tests := map[string]struct {
-		old string
-		new string
-	}{
-		"css": {
-			old: `"assets/style.css"`,
-			new: `"../style.css"`,
-		},
-		"template": {
-			old: `"index": "templates/index.html.tmpl"`,
-			new: `"index": "../index.html.tmpl"`,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct{ name, path, want string }{
+		{"css", "assets/style.css", "theme CSS path escapes theme directory"},
+		{"template", "templates/index.html.tmpl", "template path escapes theme directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir := testSite(t)
-			replaceInFile(t, filepath.Join(dir, "themes", "default", "theme.json"), tc.old, tc.new)
-			if err := BuildSite(BuildOptions{SiteDir: dir}); err == nil {
-				t.Fatalf("BuildSite accepted escaping %s path", name)
+			theme := filepath.Join(dir, "themes", "default")
+			other := "../" + filepath.Base(tc.path)
+			writeText(t, filepath.Join(theme, other), readText(t, filepath.Join(theme, tc.path)))
+			buildSite(t, dir)
+			replaceInFile(t, filepath.Join(theme, "theme.json"), tc.path, other)
+			want := tc.want + ": " + other
+			if err := BuildSite(BuildOptions{SiteDir: dir}); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("BuildSite error = %v, want %q", err, want)
 			}
 		})
 	}
